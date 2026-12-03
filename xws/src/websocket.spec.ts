@@ -1,0 +1,298 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import WS, { WebSocketServer as WsServer } from 'ws';
+import type { AddressInfo } from 'node:net';
+import { PreparedFrame } from './frames.ts';
+import { closeAll, connect, nextTurn, receive } from './test-utils.ts';
+import { WebSocket } from './websocket.ts';
+
+afterEach(closeAll);
+
+describe('write batching', () => {
+  it('writes every frame sent in one turn with one write, in order', async () => {
+    const pair = await connect();
+    const write = vi.spyOn(pair.tcp, 'write');
+    pair.socket.send('one');
+    pair.socket.send(Buffer.from([1, 2]));
+    pair.socket.send('three', { binary: true });
+
+    expect(write).not.toHaveBeenCalled();
+
+    await nextTurn();
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(await receive(pair, 3)).toEqual(['one', '0102', Buffer.from('three').toString('hex')]);
+  });
+
+  it('delivers frames of every header size, text and binary, in order', async () => {
+    const pair = await connect();
+    const sizes = [0, 125, 126, 65_535, 65_536, 70_000];
+    const expected: string[] = [];
+    for (const size of sizes) {
+      pair.socket.send('a'.repeat(size));
+      pair.socket.send(new Uint8Array(size).fill(7));
+      expected.push('a'.repeat(size), '07'.repeat(size));
+    }
+
+    expect(await receive(pair, expected.length)).toEqual(expected);
+  });
+
+  it('sends { binary: undefined } as text, as ws does', async () => {
+    const pair = await connect();
+    pair.socket.send(Buffer.from('hi'), { binary: undefined });
+    expect(await receive(pair, 1)).toEqual(['hi']);
+  });
+
+  it('sends the bytes a buffer holds when send() is called, as ws does', async () => {
+    const pair = await connect();
+    for (const size of [1, 2048]) {
+      const scratch = Buffer.alloc(size);
+      for (const byte of [1, 2]) {
+        scratch.fill(byte);
+        pair.socket.send(scratch);
+      }
+    }
+
+    expect(await receive(pair, 4)).toEqual(['01', '02', '01'.repeat(2048), '02'.repeat(2048)]);
+  });
+
+  it('counts held frames in bufferedAmount until they are written', async () => {
+    const pair = await connect();
+    pair.socket.send('hello');
+    expect(pair.socket.bufferedAmount).toBe(7);
+
+    await nextTurn();
+    expect(pair.socket.bufferedAmount).toBe(0);
+  });
+
+  it('writes what a socket holds past 64 KiB at once', async () => {
+    const pair = await connect();
+    const write = vi.spyOn(pair.tcp, 'write');
+    pair.socket.send(new Uint8Array(64 * 1024));
+    expect(write).toHaveBeenCalled();
+  });
+
+  it('sends the held frames before a ping and a close frame', async () => {
+    const pair = await connect();
+    const pinged = new Promise((resolve) => pair.client.once('ping', resolve));
+    const closed = new Promise((resolve) => pair.client.once('close', resolve));
+    pair.socket.send('before ping');
+    pair.socket.ping();
+
+    await pinged;
+    expect(pair.received).toEqual(['before ping']);
+
+    pair.socket.send('before close');
+    pair.socket.close(1000);
+    await closed;
+    expect(pair.received).toEqual(['before ping', 'before close']);
+  });
+
+  it('writes the held frames before terminate()', async () => {
+    const pair = await connect();
+    const write = vi.spyOn(pair.tcp, 'write');
+    pair.socket.send('last');
+    pair.socket.terminate();
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls each send callback once the frames are written', async () => {
+    const pair = await connect();
+    const done = vi.fn();
+    pair.socket.send('one', done);
+    pair.socket.send('two', {}, done);
+    await vi.waitFor(() => expect(done).toHaveBeenCalledTimes(2));
+
+    expect(done.mock.calls.every(([error]) => error === undefined)).toBe(true);
+  });
+
+  it('fails the callbacks of frames held for a socket that is gone', async () => {
+    const pair = await connect();
+    const done = vi.fn();
+    pair.socket.send('lost', done);
+    pair.tcp.destroy();
+    await vi.waitFor(() => expect(done).toHaveBeenCalledWith(expect.any(Error)));
+  });
+
+  it('writes in send() when batchWrites is false', async () => {
+    const pair = await connect();
+    pair.socket.send('held');
+    const write = vi.spyOn(pair.tcp, 'write');
+    pair.socket.batchWrites = false;
+    expect(write).toHaveBeenCalledTimes(1);
+
+    pair.socket.send('now');
+    expect(write.mock.calls.length).toBeGreaterThan(1);
+    expect(await receive(pair, 2)).toEqual(['held', 'now']);
+  });
+
+  it('gives every socket of a server with batchWrites: false no batching', async () => {
+    const pair = await connect({ batchWrites: false });
+    expect(pair.socket.batchWrites).toBe(false);
+  });
+
+  it('sends as ws does on a compressed socket', async () => {
+    const pair = await connect({ perMessageDeflate: { threshold: 0 } });
+    expect(pair.socket.extensions).toContain('permessage-deflate');
+    pair.socket.send('a'.repeat(100));
+    pair.socket.send('b');
+    expect(await receive(pair, 2)).toEqual(['a'.repeat(100), 'b']);
+  });
+
+  it('keeps the order around a fragmented message', async () => {
+    const pair = await connect();
+    pair.socket.send('one');
+    pair.socket.send('frag', { fin: false });
+    pair.socket.send('ment', { fin: true });
+    pair.socket.send('two');
+
+    expect(await receive(pair, 3)).toEqual(['one', 'fragment', 'two']);
+  });
+
+  it('keeps the order around a Blob, which ws sends from 8.18', async () => {
+    const pair = await connect();
+    // `_state` came with Blob support in ws 8.18.
+    if ((pair.socket as unknown as { _sender: { _state?: number } })._sender._state === undefined) {
+      return;
+    }
+
+    pair.socket.send('one');
+    pair.socket.send(new Blob(['blob']));
+    pair.socket.send('two');
+    expect(await receive(pair, 3)).toEqual(['one', Buffer.from('blob').toString('hex'), 'two']);
+  });
+
+  it('batches the sockets of a plain ws server given the xws class', async () => {
+    const server = new WsServer({ port: 0, WebSocket });
+    await new Promise((resolve) => server.once('listening', resolve));
+    const accepted = new Promise<WebSocket>((resolve) => server.once('connection', resolve));
+    const client = new WS(`ws://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    const socket = await accepted;
+
+    await new Promise((resolve) => client.once('open', resolve));
+    expect(socket).toBeInstanceOf(WebSocket);
+
+    socket.send('held');
+    expect(socket.bufferedAmount).toBe(6);
+    client.terminate();
+    await new Promise((resolve) => server.close(resolve));
+  });
+});
+
+describe('PreparedFrame', () => {
+  it('sends the same frame to every socket', async () => {
+    const pairs = [await connect(), await connect()];
+    const frame = new PreparedFrame('news');
+    const bytes = new PreparedFrame(Buffer.from([9]));
+    for (const pair of pairs) {
+      pair.socket.send(frame);
+      pair.socket.send(bytes);
+    }
+
+    for (const pair of pairs) expect(await receive(pair, 2)).toEqual(['news', '09']);
+  });
+
+  it('keeps the bytes its source held when it was made', async () => {
+    const pair = await connect();
+    const source = Buffer.from([1]);
+    const frame = new PreparedFrame(source);
+    source[0] = 2;
+
+    pair.socket.send(frame);
+    expect(await receive(pair, 1)).toEqual(['01']);
+  });
+
+  it('sends its data as ws does on a socket that does not batch', async () => {
+    const pair = await connect({ perMessageDeflate: true });
+    pair.socket.send(new PreparedFrame('text'));
+    pair.socket.send(new PreparedFrame('bytes', { binary: true }));
+    expect(await receive(pair, 2)).toEqual(['text', Buffer.from('bytes').toString('hex')]);
+  });
+});
+
+describe('beforeWrite', () => {
+  it('runs before held frames are written, and drops them when it returns false', async () => {
+    const pair = await connect();
+    const done = vi.fn();
+    const beforeWrite = vi.fn(() => false);
+    pair.socket.beforeWrite = beforeWrite;
+    pair.socket.send('dropped', done);
+
+    expect(beforeWrite).not.toHaveBeenCalled();
+
+    await nextTurn();
+    expect(beforeWrite).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(done).toHaveBeenCalledWith(expect.any(Error)));
+
+    pair.socket.beforeWrite = () => true;
+    pair.socket.send('kept');
+    expect(await receive(pair, 1)).toEqual(['kept']);
+    expect(pair.socket.readyState).toBe(WebSocket.OPEN);
+  });
+
+  it('runs in send() on a socket that does not batch', async () => {
+    const pair = await connect({ batchWrites: false });
+    pair.socket.beforeWrite = () => false;
+    const write = vi.spyOn(pair.tcp, 'write');
+    pair.socket.send('dropped');
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('fails the held callbacks with its error when it throws, and still closes', async () => {
+    const pair = await connect();
+    const done = vi.fn();
+    const error = new Error('hook failed');
+    pair.socket.beforeWrite = () => {
+      throw error;
+    };
+    pair.socket.send('dropped', done);
+
+    expect(() => pair.socket.close(1000)).toThrow(error);
+    expect(pair.socket.readyState).toBe(WebSocket.CLOSING);
+    await vi.waitFor(() => expect(done).toHaveBeenCalledWith(error));
+  });
+
+  it('may close the socket without writing the dropped frames', async () => {
+    const pair = await connect();
+    const closed = new Promise<number>((resolve) => pair.client.once('close', resolve));
+    pair.socket.beforeWrite = () => {
+      pair.socket.close(1011);
+      return false;
+    };
+    pair.socket.send('dropped');
+    expect(await closed).toBe(1011);
+
+    expect(pair.received).toEqual([]);
+  });
+});
+
+describe('maxPayload', () => {
+  it('keeps a limit above 2^31 - 1, which ws would cut to 32 bits', async () => {
+    // ws stores `maxPayload | 0`: this one would become a limit of 5 bytes.
+    const pair = await connect({ maxPayload: 2 ** 32 + 5 });
+    const echoed = new Promise((resolve) => pair.socket.once('message', resolve));
+    pair.client.send('more than five bytes');
+    await expect(echoed).resolves.toBeDefined();
+  });
+});
+
+describe('ws compatibility', () => {
+  it('is an instance of the ws classes', async () => {
+    const pair = await connect();
+    expect(pair.socket).toBeInstanceOf(WS);
+    expect(pair.server).toBeInstanceOf(WsServer);
+  });
+
+  it('hangs the other exports off the class, as require("ws") does', async () => {
+    const xws = await import('./index.ts');
+    expect(xws.default).toBe(WebSocket);
+    expect(WebSocket.WebSocketServer).toBe(xws.WebSocketServer);
+    expect(WebSocket.Server).toBe(xws.WebSocketServer);
+    expect(WebSocket.WebSocket).toBe(WebSocket);
+
+    expect(WebSocket.PreparedFrame).toBe(PreparedFrame);
+    // @types/ws does not declare `Sender`, which ws exports.
+    const { Sender } = xws as unknown as Record<string, unknown>;
+    expect(Sender).toBeTypeOf('function');
+    expect((WebSocket as unknown as Record<string, unknown>)['Sender']).toBe(Sender);
+    expect(xws['module.exports']).toBe(WebSocket);
+  });
+});

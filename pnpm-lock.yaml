@@ -49,6 +49,19 @@ importers:
 
   website: {}
 
+  xws:
+    dependencies:
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.2
+    devDependencies:
+      ws:
+        specifier: 8.23.1
+        version: 8.23.1
+      ws-lowest:
+        specifier: npm:ws@8.5.0
+        version: ws@8.5.0
+
 packages:
   '@babel/code-frame@7.29.7':
     resolution:
@@ -1120,6 +1133,12 @@ packages:
     resolution:
       {
         integrity: sha512-kRz0VEkJqWLf1LLVN4pT1cg1Z9wAuvI6L97V3m2f5B76Tg8d413ddvLBPTEHAZJlnn4XSvu0FkZtViCQGVyrXQ==,
+      }
+
+  '@types/ws@8.18.2':
+    resolution:
+      {
+        integrity: sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==,
       }
 
   '@vitest/expect@4.1.12':
@@ -3007,6 +3026,36 @@ packages:
         integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==,
       }
 
+  ws@8.23.1:
+    resolution:
+      {
+        integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==,
+      }
+    engines: { node: '>=10.0.0' }
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
+  ws@8.5.0:
+    resolution:
+      {
+        integrity: sha512-BWX0SWVgLPzYwF8lTzEy1egjhS4S4OEAHfsO8o65WOVsrnSRGaSiUaa9e0ggGlkMTtBlmOpEXiie9RUcBO86qg==,
+      }
+    engines: { node: '>=10.0.0' }
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: ^5.0.2
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
   y18n@5.0.8:
     resolution:
       {
@@ -3563,6 +3612,10 @@ snapshots:
       undici-types: 7.24.6
 
   '@types/sarif@2.1.7': {}
+
+  '@types/ws@8.18.2':
+    dependencies:
+      '@types/node': 24.19.4
 
   '@vitest/expect@4.1.12':
     dependencies:
@@ -4625,6 +4678,10 @@ snapshots:
       strip-ansi: 7.2.0
 
   wrappy@1.0.2: {}
+
+  ws@8.23.1: {}
+
+  ws@8.5.0: {}
 
   y18n@5.0.8: {}
 

@@ -1,0 +1,51 @@
+{
+  "name": "xws",
+  "version": "2.0.0-alpha.0",
+  "description": "A faster ws for Node.js: the same API, with write batching and frames built once for many sockets.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts"
+  ],
+  "keywords": [
+    "websocket",
+    "ws",
+    "websocket-server",
+    "realtime",
+    "node"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "test:ws-suite": "pnpm run build && node scripts/ws-suite.mjs && node scripts/ws-suite.mjs 8.5.0",
+    "typecheck": "tsc --noEmit && tsc -p type-tests",
+    "prepack": "pnpm run build",
+    "clean": "rm -rf dist node_modules"
+  },
+  "peerDependencies": {
+    "ws": "^8.5.0"
+  },
+  "dependencies": {
+    "@types/ws": "^8.18.1"
+  },
+  "devDependencies": {
+    "ws": "8.23.1",
+    "ws-lowest": "npm:ws@8.5.0"
+  }
+}

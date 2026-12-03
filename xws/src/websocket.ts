@@ -1,0 +1,409 @@
+import WS from 'ws';
+import type { IncomingMessage } from 'node:http';
+import type { Duplex } from 'node:stream';
+import {
+  FrameWriter,
+  headerBuffer,
+  headerSize,
+  OPCODE_BINARY,
+  OPCODE_FRAMED,
+  OPCODE_TEXT,
+  payloadLength,
+  PreparedFrame,
+  toBytes,
+} from './frames.ts';
+import type { Payload } from './frames.ts';
+import type { WebSocketServer as XwsServer, ServerOptions as XwsServerOptions } from './server.ts';
+
+type SendCallback = (error?: Error) => void;
+type WriteCallback = (error?: Error | null) => void;
+
+/** The options of `send()`. */
+export interface SendOptions {
+  mask?: boolean | undefined;
+  binary?: boolean | undefined;
+  compress?: boolean | undefined;
+  fin?: boolean | undefined;
+}
+
+interface TcpSocket extends Duplex {
+  cork(): void;
+  uncork(): void;
+}
+
+interface WsSender {
+  _queue: unknown[];
+  _firstFragment: boolean;
+  /** Up to ws 8.17. */
+  _deflating?: boolean;
+  /** From ws 8.18: 0 when the sender is not waiting on compression or a `Blob`. */
+  _state?: number;
+}
+
+/** The `ws` internals xws reads. They are the same from `ws` 8.5.0 to the newest 8.x. */
+interface WsInternals {
+  _socket: TcpSocket | null;
+  _isServer: boolean;
+  _extensions: Record<string, { _maxPayload: number } | undefined>;
+  _receiver: { _maxPayload: number } | null;
+  _sender: WsSender | null;
+}
+
+/** The part of the options `ws` passes to `setSocket()` that xws reads. */
+interface SetSocketOptions {
+  maxPayload?: number;
+}
+
+interface HeldFrame {
+  opcode: number;
+  payload: Payload;
+}
+
+/** A socket holding this many bytes writes them at once: holding more gains nothing. */
+const HOLD_BYTES = 64 * 1024;
+
+/**
+ * Held frames smaller than this on average are copied into one buffer, which costs less than a
+ * piece of a write each. Bigger ones go as corked writes, with no copy. A byte payload this big is
+ * not held at all, so it is never copied.
+ */
+const COPY_BYTES = 1024;
+
+/** `ws` keeps `maxPayload` as a 32-bit number, so a bigger one would turn its limit off. */
+const MAX_INT32 = 2 ** 31 - 1;
+
+const OPEN = 1;
+
+/** The frames sent to one socket in this turn and not written yet. */
+class HeldFrames {
+  readonly payloads: Payload[] = [];
+  readonly opcodes: number[] = [];
+  readonly lengths: number[] = [];
+  readonly callbacks: SendCallback[] = [];
+  bytes = 0;
+}
+
+/** The sockets holding frames until the end of this turn. */
+const holding = new Set<WebSocket>();
+
+function flushAll(): void {
+  try {
+    for (const socket of holding) socket.flush();
+  } finally {
+    // A flush that threw must not leave the others held with no flush to come.
+    if (holding.size > 0) setImmediate(flushAll);
+  }
+}
+
+function fail(callbacks: readonly SendCallback[], error: Error): void {
+  for (const callback of callbacks) process.nextTick(callback, error);
+}
+
+/** One callback for a write that carries the frames of many `send()` calls. */
+function callAll(callbacks: readonly SendCallback[]): WriteCallback | undefined {
+  if (callbacks.length === 0) return undefined;
+
+  return (error) => {
+    for (const callback of callbacks) callback(error ?? undefined);
+  };
+}
+
+/** Write a frame's header and payload as two pieces, so a big payload is not copied. */
+function writeApart(tcp: TcpSocket, frame: HeldFrame, done?: WriteCallback): void {
+  if (frame.opcode === OPCODE_FRAMED) {
+    tcp.write(frame.payload, done);
+    return;
+  }
+
+  tcp.write(headerBuffer(frame.opcode, payloadLength(frame.payload)));
+  tcp.write(typeof frame.payload === 'string' ? Buffer.from(frame.payload) : frame.payload, done);
+}
+
+/**
+ * The payload of a frame xws can hold, or `undefined` for one only `ws` sends. Bytes are copied,
+ * since the caller may reuse its buffer before the flush, and `ws` sends them as they were in
+ * `send()`. Bytes past COPY_BYTES are not held: `ws` sends them at once, with no copy.
+ */
+function holdablePayload(data: unknown): Payload | undefined {
+  if (typeof data === 'string') return data;
+
+  if (data instanceof ArrayBuffer || ArrayBuffer.isView(data)) {
+    const bytes = toBytes(data);
+    return bytes.byteLength < COPY_BYTES ? Buffer.from(bytes) : undefined;
+  }
+
+  return undefined;
+}
+
+function refused(): Error {
+  return new Error('The beforeWrite hook refused the write');
+}
+
+/**
+ * A `ws` WebSocket. A server socket batches its writes: the frames sent in one turn are written
+ * together when the turn ends, in the order they were sent. A byte payload of 1 KiB or more is
+ * written at once, after the held frames. See `batchWrites`.
+ */
+export class WebSocket extends WS {
+  declare static WebSocket: typeof WebSocket;
+  declare static WebSocketServer: typeof XwsServer;
+  declare static Server: typeof XwsServer;
+  static PreparedFrame = PreparedFrame;
+
+  /**
+   * Runs before the frames of `send()` are written to the network. Return `false` to drop them:
+   * their callbacks get an error, and the socket stays open. Default: `null`.
+   */
+  beforeWrite: (() => boolean) | null = null;
+
+  #batchWrites = true;
+  #held: HeldFrames | undefined;
+
+  /**
+   * Whether this socket holds the frames sent in one turn and writes them together when the turn
+   * ends (`setImmediate`). Default: `true`. Only a server socket without permessage-deflate
+   * batches; any other sends as `ws` does. Set it to `false` to write each frame in `send()`.
+   */
+  get batchWrites(): boolean {
+    return this.#batchWrites;
+  }
+
+  set batchWrites(value: boolean) {
+    if (!value) this.flush();
+
+    this.#batchWrites = value;
+  }
+
+  static {
+    // Defined here, not as a getter in the class: @types/ws declares `bufferedAmount` as a
+    // property, and a getter in the emitted .d.ts fails type checks that don't skip libraries.
+    Object.defineProperty(this.prototype, 'bufferedAmount', {
+      configurable: true,
+      get(this: WebSocket): number {
+        const written = Reflect.get(WS.prototype, 'bufferedAmount', this) as number;
+        return written + (this.#held?.bytes ?? 0);
+      },
+    });
+  }
+
+  override send(data: unknown, callback?: SendCallback): void;
+  override send(data: unknown, options: SendOptions, callback?: SendCallback): void;
+  override send(
+    data: unknown,
+    options?: SendOptions | SendCallback,
+    callback?: SendCallback,
+  ): void {
+    if (typeof options === 'function') {
+      callback = options;
+      options = undefined;
+    }
+
+    if (data instanceof PreparedFrame) {
+      if (this.#canHold(options)) {
+        this.#hold({ opcode: OPCODE_FRAMED, payload: data.wire }, callback);
+        return;
+      }
+
+      options = { ...options, binary: data.binary };
+      data = data.data;
+    }
+
+    const payload = holdablePayload(data);
+    if (payload !== undefined && this.#canHold(options)) {
+      // `ws` spreads `options` over its defaults, so `{ binary: undefined }` sends text.
+      const binary = options && 'binary' in options ? options.binary : typeof payload !== 'string';
+      this.#hold({ opcode: binary ? OPCODE_BINARY : OPCODE_TEXT, payload }, callback);
+      return;
+    }
+
+    this.flush();
+    if (this.readyState === OPEN && this.beforeWrite && !this.beforeWrite()) {
+      if (callback) fail([callback], refused());
+      return;
+    }
+
+    super.send(data as string, options ?? {}, callback);
+  }
+
+  override close(...args: Parameters<WS['close']>): void {
+    try {
+      this.flush();
+    } finally {
+      super.close(...args);
+    }
+  }
+
+  override ping(...args: Parameters<WS['ping']>): void {
+    this.flush();
+    super.ping(...args);
+  }
+
+  override pong(...args: Parameters<WS['pong']>): void {
+    this.flush();
+    super.pong(...args);
+  }
+
+  override terminate(): void {
+    try {
+      this.flush();
+    } finally {
+      super.terminate();
+    }
+  }
+
+  /** @internal Called by `ws` when the handshake completes. */
+  setSocket(socket: Duplex, head: Buffer, options: SetSocketOptions): void {
+    // @ts-expect-error `setSocket` is public in ws, but @types/ws does not declare it.
+    super.setSocket(socket, head, options);
+    const maxPayload = options.maxPayload;
+    if (maxPayload === undefined || !(maxPayload > MAX_INT32)) return;
+
+    const internals = this as unknown as WsInternals;
+    internals._receiver!._maxPayload = maxPayload;
+    const deflate = internals._extensions['permessage-deflate'];
+    if (deflate) deflate._maxPayload = maxPayload;
+  }
+
+  /** Write the frames this socket holds now, instead of when the turn ends. */
+  flush(): void {
+    const held = this.#held;
+    if (!held) return;
+
+    // Taken first, so a `beforeWrite` that closes the socket finds nothing to write.
+    this.#held = undefined;
+    holding.delete(this);
+    const tcp = (this as unknown as WsInternals)._socket;
+    if (!tcp?.writable) {
+      fail(held.callbacks, new Error('WebSocket is not open'));
+      return;
+    }
+
+    let allowed: boolean;
+    try {
+      allowed = !this.beforeWrite || this.beforeWrite();
+    } catch (error) {
+      fail(held.callbacks, error as Error);
+      throw error;
+    }
+
+    if (!allowed) {
+      fail(held.callbacks, refused());
+      return;
+    }
+
+    const { payloads, opcodes, lengths, bytes } = held;
+    const done = callAll(held.callbacks);
+    const count = payloads.length;
+    if (bytes < count * COPY_BYTES) {
+      const writer = new FrameWriter(Buffer.allocUnsafe(bytes));
+      for (let index = 0; index < count; index++) {
+        const opcode = opcodes[index]!;
+        if (opcode !== OPCODE_FRAMED) writer.header(opcode, lengths[index]!);
+        writer.payload(payloads[index]!);
+      }
+
+      tcp.write(writer.target, done);
+      return;
+    }
+
+    tcp.cork();
+    for (let index = 0; index < count; index++) {
+      const frame = { opcode: opcodes[index]!, payload: payloads[index]! };
+      writeApart(tcp, frame, index === count - 1 ? done : undefined);
+    }
+
+    tcp.uncork();
+  }
+
+  /** Whether a frame sent now can be held: one `ws` would write at once, unmasked and whole. */
+  #canHold(options: SendOptions | undefined): boolean {
+    if (!this.#batchWrites || this.readyState !== OPEN) return false;
+
+    if (options?.fin === false || options?.mask === true) return false;
+
+    const internals = this as unknown as WsInternals;
+    const sender = internals._sender;
+    if (!internals._isServer || !sender || internals._extensions['permessage-deflate']) {
+      return false;
+    }
+
+    // A sender busy with a `Blob` or a fragmented message keeps the order itself.
+    return (
+      sender._queue.length === 0 &&
+      sender._firstFragment &&
+      sender._deflating !== true &&
+      (sender._state ?? 0) === 0
+    );
+  }
+
+  #hold(frame: HeldFrame, callback: SendCallback | undefined): void {
+    const length = payloadLength(frame.payload);
+    let held = this.#held;
+    if (!held) {
+      held = new HeldFrames();
+      this.#held = held;
+      if (holding.size === 0) setImmediate(flushAll);
+
+      holding.add(this);
+    }
+
+    held.payloads.push(frame.payload);
+    held.opcodes.push(frame.opcode);
+    held.lengths.push(length);
+    if (callback) held.callbacks.push(callback);
+
+    held.bytes += frame.opcode === OPCODE_FRAMED ? length : headerSize(length) + length;
+    if (held.bytes >= HOLD_BYTES) this.flush();
+  }
+}
+
+type Socket = WebSocket;
+type SocketClass = typeof WebSocket;
+
+// The types @types/ws hangs off the class, so `WebSocket.RawData` works as it does with ws.
+// eslint-disable-next-line typescript/no-namespace
+export declare namespace WebSocket {
+  type RawData = WS.RawData;
+  type Data = WS.Data;
+  type CertMeta = WS.CertMeta;
+  type VerifyClientCallbackSync<Request extends IncomingMessage = IncomingMessage> =
+    WS.VerifyClientCallbackSync<Request>;
+  type VerifyClientCallbackAsync<Request extends IncomingMessage = IncomingMessage> =
+    WS.VerifyClientCallbackAsync<Request>;
+  type FinishRequestCallback = WS.FinishRequestCallback;
+  type ClientOptions = WS.ClientOptions;
+  type PerMessageDeflateOptions = WS.PerMessageDeflateOptions;
+  type Event = WS.Event;
+  type ErrorEvent = WS.ErrorEvent;
+  type CloseEvent = WS.CloseEvent;
+  type MessageEvent = WS.MessageEvent;
+  type WebSocketEventMap = WS.WebSocketEventMap;
+  type EventListenerOptions = WS.EventListenerOptions;
+  type AddressInfo = WS.AddressInfo;
+  type ServerOptions<
+    T extends SocketClass = SocketClass,
+    U extends typeof IncomingMessage = typeof IncomingMessage,
+  > = XwsServerOptions<T, U>;
+  type Server<
+    T extends SocketClass = SocketClass,
+    U extends typeof IncomingMessage = typeof IncomingMessage,
+  > = XwsServer<T, U>;
+  type WebSocketServer<
+    T extends SocketClass = SocketClass,
+    U extends typeof IncomingMessage = typeof IncomingMessage,
+  > = XwsServer<T, U>;
+  type WebSocket = Socket;
+}
+
+// ws defines its constants and attributes as own, enumerable properties of its class and its
+// prototype, and code can read their descriptors there, so xws's class has them too.
+for (const name of ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED']) {
+  Object.defineProperty(WebSocket, name, Object.getOwnPropertyDescriptor(WS, name)!);
+}
+
+for (const [name, inherited] of Object.entries(Object.getOwnPropertyDescriptors(WS.prototype))) {
+  if (!inherited.enumerable) continue;
+
+  const own = Object.getOwnPropertyDescriptor(WebSocket.prototype, name);
+  Object.defineProperty(WebSocket.prototype, name, own ? { ...own, enumerable: true } : inherited);
+}
