@@ -70,7 +70,9 @@ export interface PreparedFrameOptions {
 /**
  * One message built once to send to many sockets. On a socket that batches its writes, every
  * send copies the same finished frame, so the header and the UTF-8 bytes are made only once. On
- * any other socket, `send()` sends `data` as `ws` does.
+ * any other socket, `send()` sends `data` as `ws` does. Bytes are copied when the frame is made,
+ * so it helps small and text messages most: for big binary data, a plain `send()` is as fast and
+ * skips the copy.
  */
 export class PreparedFrame {
   readonly data: Payload;
@@ -78,20 +80,29 @@ export class PreparedFrame {
   #wire: Buffer | undefined;
 
   constructor(data: string | ArrayBuffer | ArrayBufferView, options: PreparedFrameOptions = {}) {
-    // A copy, so the frame keeps these bytes if the caller reuses its buffer.
-    this.data = typeof data === 'string' ? data : Buffer.from(toBytes(data));
     this.binary = options.binary ?? typeof data !== 'string';
+    if (typeof data === 'string') {
+      this.data = data;
+      return;
+    }
+
+    // Bytes are copied into the frame now, so it keeps them if the caller reuses its buffer, and
+    // `data` is a view of that one copy.
+    const wire = this.#build(toBytes(data));
+    this.data = wire.subarray(wire.byteLength - data.byteLength);
   }
 
-  /** The whole frame, header included. Built on first use. */
+  /** The whole frame, header included. Built on first use for a string. */
   get wire(): Buffer {
-    if (!this.#wire) {
-      const length = payloadLength(this.data);
-      const writer = new FrameWriter(Buffer.allocUnsafe(headerSize(length) + length));
-      writer.header(this.binary ? OPCODE_BINARY : OPCODE_TEXT, length);
-      writer.payload(this.data);
-      this.#wire = writer.target;
-    }
+    return this.#wire ?? this.#build(this.data);
+  }
+
+  #build(payload: Payload): Buffer {
+    const length = payloadLength(payload);
+    const writer = new FrameWriter(Buffer.allocUnsafe(headerSize(length) + length));
+    writer.header(this.binary ? OPCODE_BINARY : OPCODE_TEXT, length);
+    writer.payload(payload);
+    this.#wire = writer.target;
 
     return this.#wire;
   }

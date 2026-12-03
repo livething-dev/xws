@@ -8,8 +8,8 @@
       "project": ["lint-rules/**", "*.{js,ts}"],
     },
     "xws": {
-      "entry": ["src/index.ts", "scripts/*.mjs", "type-tests/consumer.ts"],
-      "project": ["src/**", "scripts/**", "type-tests/**"],
+      "entry": ["src/index.ts", "scripts/*.mjs", "bench/*.mjs", "type-tests/consumer.ts"],
+      "project": ["src/**", "scripts/**", "bench/**", "type-tests/**"],
       // The ws suite's mocha runs on the lowest ws through `node scripts/ws-suite.mjs 8.5.0`,
       // and vitest loads it through the alias in vitest.config.ts.
       "ignoreDependencies": ["ws-lowest"],

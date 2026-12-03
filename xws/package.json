@@ -33,6 +33,7 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "test": "vitest run",
+    "bench": "pnpm run build && node bench/bench.mjs",
     "test:ws-suite": "pnpm run build && node scripts/ws-suite.mjs && node scripts/ws-suite.mjs 8.5.0",
     "typecheck": "tsc --noEmit && tsc -p type-tests",
     "prepack": "pnpm run build",

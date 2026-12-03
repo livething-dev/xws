@@ -200,6 +200,15 @@ describe('PreparedFrame', () => {
     expect(await receive(pair, 1)).toEqual(['01']);
   });
 
+  it('writes big bytes at once, as plain big bytes go', async () => {
+    const pair = await connect();
+    const write = vi.spyOn(pair.tcp, 'write');
+    pair.socket.send(new PreparedFrame(new Uint8Array(2048).fill(3)));
+    expect(write).toHaveBeenCalled();
+
+    expect(await receive(pair, 1)).toEqual(['03'.repeat(2048)]);
+  });
+
   it('sends its data as ws does on a socket that does not batch', async () => {
     const pair = await connect({ perMessageDeflate: true });
     pair.socket.send(new PreparedFrame('text'));

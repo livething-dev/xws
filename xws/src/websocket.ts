@@ -199,7 +199,10 @@ export class WebSocket extends WS {
     }
 
     if (data instanceof PreparedFrame) {
-      if (this.#canHold(options)) {
+      // Big bytes go as `ws` sends them, as plain big bytes do: the finished frame saves nothing
+      // there, and measured slower on Linux under load.
+      const big = typeof data.data !== 'string' && data.data.byteLength >= COPY_BYTES;
+      if (!big && this.#canHold(options)) {
         this.#hold({ opcode: OPCODE_FRAMED, payload: data.wire }, callback);
         return;
       }
