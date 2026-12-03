@@ -1,0 +1,13 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // Tag an export `@declarationEmit` when nothing imports it, but tsc needs it
+  // exported to write another file's .d.ts (error TS4058).
+  "tags": ["-declarationEmit"],
+  "workspaces": {
+    ".": {
+      "project": ["lint-rules/**", "*.{js,ts}"],
+      // The packages' tests will run it. Remove this once a package has a vitest config.
+      "ignoreDependencies": ["vitest"],
+    },
+  },
+}
