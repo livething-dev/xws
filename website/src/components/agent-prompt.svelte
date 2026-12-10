@@ -33,7 +33,8 @@
       `Install xws and keep ws, which xws needs as a peer dependency. ` +
       `Change every import and require of 'ws' to 'xws', type imports too. ` +
       `Then read ${differencesUrl} and find code that exits the process right after send() ` +
-      `or writes to the raw socket between sends; call socket.flush() before it. Run the tests.`,
+      `or writes to the raw socket between sends; call socket.flush() before it. ` +
+      `If the project has tests, run them to check that nothing broke.`,
   );
 
   async function copy(): Promise<void> {
