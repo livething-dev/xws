@@ -63,7 +63,7 @@ export const SHAPES = [
     kind: 'broadcast',
     unit: 'messages delivered',
     connections: 50,
-    rounds: 200,
+    rounds: 1000,
     perTurn: 1,
     bytes: 64 * 1024,
   },

@@ -23,6 +23,7 @@ const IMPLEMENTATIONS = [
   { name: 'ws', env: NO_ADD_ONS },
   { name: 'ws + native add-ons', env: {} },
   { name: 'xws', env: NO_ADD_ONS },
+  { name: 'xws + 5 ms batchDelay', env: NO_ADD_ONS, kinds: ['broadcast'] },
   { name: 'xws + PreparedFrame', env: NO_ADD_ONS, kinds: ['broadcast'] },
   { name: 'xws + PreparedFrame + 5 ms batchDelay', env: NO_ADD_ONS, kinds: ['broadcast'] },
 ];

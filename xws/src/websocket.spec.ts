@@ -244,7 +244,7 @@ describe('PreparedFrame', () => {
     for (const pair of pairs) expect(await receive(pair, 2)).toEqual(['news', '09']);
   });
 
-  it('keeps the bytes its source held when it was made', async () => {
+  it('keeps the bytes a small source held when it was made', async () => {
     const pair = await connect();
     const source = Buffer.from([1]);
     const frame = new PreparedFrame(source);
@@ -252,6 +252,17 @@ describe('PreparedFrame', () => {
 
     pair.socket.send(frame);
     expect(await receive(pair, 1)).toEqual(['01']);
+  });
+
+  it('does not copy big bytes, as a plain send() does not', async () => {
+    const pair = await connect();
+    const source = Buffer.alloc(2048, 1);
+    const frame = new PreparedFrame(source);
+    source[0] = 2;
+
+    expect(frame.data).toBe(source);
+    pair.socket.send(frame);
+    expect(await receive(pair, 1)).toEqual([`02${'01'.repeat(2047)}`]);
   });
 
   it('writes big bytes at once, as plain big bytes go', async () => {

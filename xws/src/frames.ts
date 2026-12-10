@@ -6,6 +6,13 @@ export const OPCODE_FRAMED = 0;
 
 export type Payload = string | Uint8Array;
 
+/**
+ * Held frames smaller than this on average are copied into one buffer, which costs less than a
+ * piece of a write each. Bigger ones go as corked writes, with no copy. Bytes this big are never
+ * copied: a socket doesn't hold them, and a `PreparedFrame` keeps a view of them.
+ */
+export const COPY_BYTES = 1024;
+
 export function payloadLength(payload: Payload): number {
   return typeof payload === 'string' ? Buffer.byteLength(payload) : payload.byteLength;
 }
@@ -70,9 +77,10 @@ export interface PreparedFrameOptions {
 /**
  * One message built once to send to many sockets. On a socket that batches its writes, every
  * send copies the same finished frame, so the header and the UTF-8 bytes are made only once. On
- * any other socket, `send()` sends `data` as `ws` does. Bytes are copied when the frame is made,
- * so it helps small and text messages most: for big binary data, a plain `send()` is as fast and
- * skips the copy.
+ * any other socket, `send()` sends `data` as `ws` does. It helps text and small messages most: bytes
+ * of 1 KiB or more go out as `ws` sends them. Bytes under 1 KiB are copied when the frame is made,
+ * so the caller may reuse its buffer. Bigger bytes are not copied: as with `ws`'s `send()`, don't
+ * change the buffer until every send of the frame has gone out.
  */
 export class PreparedFrame {
   readonly data: Payload;
@@ -86,13 +94,21 @@ export class PreparedFrame {
       return;
     }
 
-    // Bytes are copied into the frame now, so it keeps them if the caller reuses its buffer, and
-    // `data` is a view of that one copy.
-    const wire = this.#build(toBytes(data));
+    // Big bytes go out as `ws` sends them, never as the finished frame, so copying them would only
+    // cost time.
+    const bytes = toBytes(data);
+    if (bytes.byteLength >= COPY_BYTES) {
+      this.data = bytes;
+      return;
+    }
+
+    // Small bytes are copied into the frame now, so it keeps them if the caller reuses its buffer,
+    // and `data` is a view of that one copy.
+    const wire = this.#build(bytes);
     this.data = wire.subarray(wire.byteLength - data.byteLength);
   }
 
-  /** The whole frame, header included. Built on first use for a string. */
+  /** The whole frame, header included. Built on first use for a string or big bytes. */
   get wire(): Buffer {
     return this.#wire ?? this.#build(this.data);
   }

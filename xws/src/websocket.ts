@@ -3,6 +3,7 @@ import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { shareable, sharedFrame } from './deflate.ts';
 import {
+  COPY_BYTES,
   FrameWriter,
   headerBuffer,
   headerSize,
@@ -65,13 +66,6 @@ interface HeldFrame {
 
 /** A socket holding this many bytes writes them at once: holding more gains nothing. */
 const HOLD_BYTES = 64 * 1024;
-
-/**
- * Held frames smaller than this on average are copied into one buffer, which costs less than a
- * piece of a write each. Bigger ones go as corked writes, with no copy. A byte payload this big is
- * not held at all, so it is never copied.
- */
-const COPY_BYTES = 1024;
 
 /** `ws` keeps `maxPayload` as a 32-bit number, so a bigger one would turn its limit off. */
 const MAX_INT32 = 2 ** 31 - 1;
@@ -212,6 +206,12 @@ export class WebSocket extends WS {
       options = undefined;
     }
 
+    // Big bytes are never held or compressed once to share, so they skip every check for that.
+    if (ArrayBuffer.isView(data) && data.byteLength >= COPY_BYTES) {
+      this.#sendAsWs(data, options, callback);
+      return;
+    }
+
     const compressed = this.#sharedCompressed(data, options);
     if (compressed) {
       this.#hold({ opcode: OPCODE_FRAMED, payload: compressed }, callback);
@@ -227,7 +227,17 @@ export class WebSocket extends WS {
         return;
       }
 
-      options = { ...options, binary: data.binary };
+      // `ws` sends bytes as binary already, so the common case needs no new options object.
+      const binaryAlready = data.binary && typeof data.data !== 'string';
+      if (!binaryAlready || (options && 'binary' in options)) {
+        options = { ...options, binary: data.binary };
+      }
+
+      if (big) {
+        this.#sendAsWs(data.data, options, callback);
+        return;
+      }
+
       data = data.data;
     }
 
@@ -239,13 +249,19 @@ export class WebSocket extends WS {
       return;
     }
 
-    this.flush();
-    if (this.readyState === OPEN && this.beforeWrite && !this.beforeWrite()) {
+    this.#sendAsWs(data, options, callback);
+  }
+
+  /** Sends through `ws`, after the frames this socket holds. */
+  #sendAsWs(data: unknown, options: SendOptions | undefined, callback?: SendCallback): void {
+    if (this.#held) this.flush();
+    if (this.beforeWrite && this.readyState === OPEN && !this.beforeWrite()) {
       if (callback) fail([callback], refused());
       return;
     }
 
-    super.send(data as string, options ?? {}, callback);
+    // `ws` spreads `options` over its defaults, and spreading `undefined` adds nothing.
+    super.send(data as string, options as SendOptions, callback);
   }
 
   override close(...args: Parameters<WS['close']>): void {
