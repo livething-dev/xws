@@ -1,5 +1,6 @@
 ---
 import { Font } from 'astro:assets';
+import { ClientRouter } from 'astro:transitions';
 import { npm, repo } from '../data/links';
 import GitHubIcon from '../icons/github.svg';
 import NpmIcon from '../icons/npm.svg';
@@ -59,6 +60,7 @@ const links = [
     <Font cssVariable="--font-instrument" preload />
     <Font cssVariable="--font-dm-mono" preload={[{ weight: 400 }]} />
     {jsonLd && <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />}
+    <ClientRouter />
   </head>
   <body class="min-h-dvh">
     <a
@@ -87,12 +89,24 @@ const links = [
             </li>
           ))}
           <li>
-            <a class="flex hover:text-ink" href={npm} aria-label="xws on npm">
+            <a
+              class="flex hover:text-ink"
+              href={npm}
+              target="_blank"
+              rel="noopener"
+              aria-label="xws on npm"
+            >
               <NpmIcon class="size-5" aria-hidden="true" />
             </a>
           </li>
           <li>
-            <a class="flex hover:text-ink" href={repo} aria-label="xws on GitHub">
+            <a
+              class="flex hover:text-ink"
+              href={repo}
+              target="_blank"
+              rel="noopener"
+              aria-label="xws on GitHub"
+            >
               <GitHubIcon class="size-5" aria-hidden="true" />
             </a>
           </li>
@@ -114,10 +128,22 @@ const links = [
           MIT License. Built on <code class="name">ws</code>, by its authors.
         </p>
         <div class="flex items-center gap-5">
-          <a class="flex hover:text-ink" href={npm} aria-label="xws on npm">
+          <a
+            class="flex hover:text-ink"
+            href={npm}
+            target="_blank"
+            rel="noopener"
+            aria-label="xws on npm"
+          >
             <NpmIcon class="size-5" aria-hidden="true" />
           </a>
-          <a class="flex hover:text-ink" href={repo} aria-label="xws on GitHub">
+          <a
+            class="flex hover:text-ink"
+            href={repo}
+            target="_blank"
+            rel="noopener"
+            aria-label="xws on GitHub"
+          >
             <GitHubIcon class="size-5" aria-hidden="true" />
           </a>
         </div>
@@ -129,6 +155,8 @@ const links = [
           <a
             class="text-[#e6e9f2] underline decoration-[#4a536d] underline-offset-4 hover:decoration-[#8fa6ff]"
             href="https://www.linkedin.com/in/paul-hanneforth/"
+            target="_blank"
+            rel="noopener"
           >
             Paul Hanneforth
           </a>{' '}

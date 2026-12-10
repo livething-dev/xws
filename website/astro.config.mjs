@@ -10,6 +10,7 @@ export default defineConfig({
   // to test a build on another host.
   site: process.env.SITE_URL ?? 'https://xws.livething.dev',
   trailingSlash: 'never',
+  prefetch: { prefetchAll: true },
   integrations: [svelte(), sitemap()],
   build: { inlineStylesheets: 'always', format: 'file' },
   vite: { plugins: [tailwindcss()] },

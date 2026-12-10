@@ -6,7 +6,7 @@ import BenchChart from '../components/bench-chart.svelte';
 import FramesFigure from '../components/frames-figure.astro';
 import InstallCommand from '../components/install-command.svelte';
 import { sameAsWs, scenarios, series } from '../data/benchmarks';
-import { author, npm, repo } from '../data/links';
+import { author, livething, npm, repo } from '../data/links';
 import PageLayout from '../layouts/page-layout.astro';
 import { inline, codeThemes as themes } from '../lib/text';
 
@@ -132,7 +132,7 @@ const faq = [
     id: 'faq-why-not-ws',
     question: 'Why doesn’t `ws` do this itself?',
     answer:
-      'Its maintainers turned batching down three times (<a href="https://github.com/websockets/ws/pull/1797">#1797</a>, <a href="https://github.com/websockets/ws/pull/1999">#1999</a>, <a href="https://github.com/websockets/ws/pull/2214">#2214</a>). They said that several sends to one socket in one tick are rare in real apps, and they wanted to keep `ws` simple. They also found that if `terminate()` runs while writes are held, the send callbacks never run. `xws` writes the held messages before `terminate()`, and calls the callbacks of messages it could not send with an error.',
+      'Its maintainers turned batching down three times (<a target="_blank" rel="noopener" href="https://github.com/websockets/ws/pull/1797">#1797</a>, <a target="_blank" rel="noopener" href="https://github.com/websockets/ws/pull/1999">#1999</a>, <a target="_blank" rel="noopener" href="https://github.com/websockets/ws/pull/2214">#2214</a>). They said that several sends to one socket in one tick are rare in real apps, and they wanted to keep `ws` simple. They also found that if `terminate()` runs while writes are held, the send callbacks never run. `xws` writes the held messages before `terminate()`, and calls the callbacks of messages it could not send with an error.',
   },
   {
     id: 'faq-latency',
@@ -217,6 +217,17 @@ const jsonLd = {
           Switch over
           <span aria-hidden="true">↓</span>
         </a>
+      </p>
+      <p class="mt-6 text-[0.9375rem] text-muted">
+        <a
+          class="text-ink underline decoration-rule underline-offset-4 hover:decoration-cobalt"
+          href={livething}
+          target="_blank"
+          rel="noopener"
+        >
+          LiveThing
+        </a>
+        , a realtime framework for Node.js, runs on <code class="name">xws</code>.
       </p>
     </div>
   </section>
