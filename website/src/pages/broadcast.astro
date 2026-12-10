@@ -102,7 +102,7 @@ const jsonLd = {
     <p class="mt-4 text-muted">
       For each client, <code class="name">send()</code> does three things:
     </p>
-    <ul class="mt-4 grid list-disc gap-3 pl-5 text-muted marker:text-rule">
+    <ul class="mt-4 grid list-disc gap-3 pl-5 text-muted marker:text-cobalt">
       <li>It builds a WebSocket frame: a header, then the message bytes.</li>
       <li>
         It writes the frame to the socket. Each write is a system call, a request to the operating
@@ -123,7 +123,7 @@ const jsonLd = {
       the same. Change <code class="name">from 'ws'</code> to <code class="name">from 'xws'</code>,
       and two things change:
     </p>
-    <ul class="mt-4 grid list-disc gap-3 pl-5 text-muted marker:text-rule">
+    <ul class="mt-4 grid list-disc gap-3 pl-5 text-muted marker:text-cobalt">
       <li>
         All the messages a socket gets in one event loop turn go out in one write. When a client
         gets many messages at once, that is 4.5× to 7× more messages per CPU core.
