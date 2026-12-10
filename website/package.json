@@ -21,6 +21,6 @@
     "@astrojs/check": "^0.9.12",
     "@fontsource-variable/instrument-sans": "^5.3.1",
     "@fontsource/dm-mono": "^5.3.1",
-    "cf": "^0.15.0"
+    "cf": "^1.0.0"
   }
 }

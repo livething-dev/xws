@@ -18,8 +18,9 @@ Thumbs.db
 .env.*
 !.env.example
 
-# Astro's generated types
+# Astro's generated types, and the cf CLI's build output
 .astro
+.cloudflare
 
 # Vite
 vite.config.*.timestamp-*.*
