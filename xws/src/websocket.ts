@@ -18,6 +18,8 @@ import type { Payload } from './frames.ts';
 import type { WebSocketServer as XwsServer, ServerOptions as XwsServerOptions } from './server.ts';
 
 type SendCallback = (error?: Error) => void;
+/** What `ws`'s `send()` takes, and a `PreparedFrame`. */
+type SendData = Parameters<WS['send']>[0] | PreparedFrame;
 type WriteCallback = (error?: Error | null) => void;
 
 /** The options of `send()`. */
@@ -198,10 +200,10 @@ export class WebSocket extends WS {
     });
   }
 
-  override send(data: unknown, callback?: SendCallback): void;
-  override send(data: unknown, options: SendOptions, callback?: SendCallback): void;
+  override send(data: SendData, callback?: SendCallback): void;
+  override send(data: SendData, options: SendOptions, callback?: SendCallback): void;
   override send(
-    data: unknown,
+    data: SendData,
     options?: SendOptions | SendCallback,
     callback?: SendCallback,
   ): void {

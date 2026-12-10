@@ -35,7 +35,7 @@
     "test": "vitest run",
     "bench": "pnpm run build && node bench/run.mjs",
     "test:ws-suite": "pnpm run build && node scripts/ws-suite.mjs && node scripts/ws-suite.mjs 8.5.0",
-    "typecheck": "tsc --noEmit && tsc -p type-tests",
+    "typecheck": "tsc --noEmit && tsc -p type-tests && tsc -p type-tests/tsconfig.node10.json",
     "prepack": "pnpm run build",
     "clean": "rm -rf dist node_modules"
   },

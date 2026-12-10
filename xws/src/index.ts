@@ -13,10 +13,33 @@ WebSocket.WebSocket = WebSocket;
 WebSocket.WebSocketServer = WebSocketServer;
 WebSocket.Server = WebSocketServer;
 
-export * from 'ws';
+// Named, not `export * from 'ws'`: TypeScript refuses `export *` of `@types/ws`, an `export =`
+// module, under `moduleResolution: node10`, and drops every name with it.
+export const { createWebSocketStream } = ws;
+// `ws` exports these with no types in `@types/ws`. `ws` 8.5.0 has only `Receiver` and `Sender`.
+export const { extension, PerMessageDeflate, Receiver, Sender, subprotocol } =
+  ws as unknown as Record<string, unknown>;
 export { PreparedFrame, WebSocket, WebSocketServer };
 export { WebSocket as 'module.exports' };
 export default WebSocket;
+// A type only: `ws`'s ESM exports have no `Server` either.
+export type { WebSocketServer as Server };
+export type {
+  AddressInfo,
+  CertMeta,
+  ClientOptions,
+  CloseEvent,
+  Data,
+  ErrorEvent,
+  Event,
+  EventListenerOptions,
+  FinishRequestCallback,
+  MessageEvent,
+  PerMessageDeflateOptions,
+  RawData,
+  VerifyClientCallbackAsync,
+  VerifyClientCallbackSync,
+} from 'ws';
 export type { PreparedFrameOptions } from './frames.ts';
 export type { ServerOptions } from './server.ts';
 export type { SendOptions } from './websocket.ts';

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import zlib from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WS, { WebSocketServer as WsServer } from 'ws';
@@ -70,8 +71,32 @@ describe('write batching', () => {
   it('writes what a socket holds past 64 KiB at once', async () => {
     const pair = await connect();
     const write = vi.spyOn(pair.tcp, 'write');
-    pair.socket.send(new Uint8Array(64 * 1024));
-    expect(write).toHaveBeenCalled();
+    const line = 'a'.repeat(1000);
+    // Each frame is 1,002 bytes, so the 66th takes what the socket holds past 64 KiB.
+    for (let index = 0; index < 65; index++) pair.socket.send(line);
+    expect(write).not.toHaveBeenCalled();
+
+    pair.socket.send(line);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(await receive(pair, 66)).toEqual(Array.from({ length: 66 }, () => line));
+  });
+
+  it('sends as ws does from a client socket, whose frames must be masked', async () => {
+    const server = new WsServer({ port: 0 });
+    await new Promise((resolve) => server.once('listening', resolve));
+    const received: string[] = [];
+    server.on('connection', (socket) => socket.on('message', (data) => received.push(`${data}`)));
+    const client = new WebSocket(`ws://127.0.0.1:${(server.address() as AddressInfo).port}`);
+
+    await new Promise((resolve) => client.once('open', resolve));
+    client.send('one');
+    client.send('two');
+    expect(client.bufferedAmount).toBe(0);
+
+    while (received.length < 2) await new Promise((resolve) => setTimeout(resolve, 2));
+    expect(received).toEqual(['one', 'two']);
+    client.terminate();
+    await new Promise((resolve) => server.close(resolve));
   });
 
   it('sends the held frames before a ping and a close frame', async () => {
@@ -353,21 +378,27 @@ describe('compression', () => {
       const perMessageDeflate = { serverNoContextTakeover, threshold: 0 };
       const pairs = await connectAll(3, { perMessageDeflate });
       const expected: string[][] = pairs.map(() => []);
+      // Random text, so a frame that wrongly refers back past a shared one decodes wrong.
+      const names = pairs.map(() => randomBytes(64).toString('hex'));
+      const deflate = vi.spyOn(zlib, 'deflateRawSync');
       for (let turn = 0; turn < 4; turn++) {
-        const shared = `${history} turn ${turn}`;
+        const shared = randomBytes(150).toString('hex');
         for (const [index, pair] of pairs.entries()) {
           pair.socket.send(shared);
-          const own = `${history} for client ${index}, turn ${turn}`;
+          const own = `${names[index]} turn ${turn}`;
           pair.socket.send(own);
           expected[index]!.push(shared, own);
         }
 
-        await nextTurn();
+        // ws compresses its own messages off the main thread, and a socket only shares once
+        // that is done.
+        for (const [index, pair] of pairs.entries()) {
+          await receive(pair, expected[index]!.length);
+        }
       }
 
-      for (const [index, pair] of pairs.entries()) {
-        expect(await receive(pair, expected[index]!.length)).toEqual(expected[index]);
-      }
+      expect(deflate).toHaveBeenCalledTimes(4);
+      for (const [index, pair] of pairs.entries()) expect(pair.received).toEqual(expected[index]);
     });
   }
 });

@@ -1,12 +1,12 @@
 import { WebSocketServer as WsServer } from 'ws';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
-import type { ServerOptions as WsServerOptions } from 'ws';
+import type { ServerOptions as WsServerOptions, WebSocket as WsSocket } from 'ws';
 import { WebSocket } from './websocket.ts';
 
 /** The options of a `WebSocketServer`. */
 export interface ServerOptions<
-  T extends typeof WebSocket = typeof WebSocket,
+  T extends typeof WsSocket = typeof WebSocket,
   U extends typeof IncomingMessage = typeof IncomingMessage,
 > extends WsServerOptions<T, U> {
   /** The `batchWrites` of the sockets this server accepts. Default: `true`. */
@@ -15,7 +15,7 @@ export interface ServerOptions<
   batchDelay?: number;
 }
 
-type UpgradeArgs<T extends typeof WebSocket, U extends typeof IncomingMessage> = [
+type UpgradeArgs<T extends typeof WsSocket, U extends typeof IncomingMessage> = [
   request: InstanceType<U>,
   socket: Duplex,
   upgradeHead: Buffer,
@@ -24,7 +24,7 @@ type UpgradeArgs<T extends typeof WebSocket, U extends typeof IncomingMessage> =
 
 /** A `ws` WebSocketServer whose sockets are xws sockets, unless `options.WebSocket` says else. */
 export class WebSocketServer<
-  T extends typeof WebSocket = typeof WebSocket,
+  T extends typeof WsSocket = typeof WebSocket,
   U extends typeof IncomingMessage = typeof IncomingMessage,
 > extends WsServer<T, U> {
   declare options: ServerOptions<T, U>;
@@ -46,8 +46,11 @@ export class WebSocketServer<
 
     const [request, socket, upgradeHead, callback] = args;
     super.handleUpgrade(request, socket, upgradeHead, (client, upgradeRequest) => {
-      if (batchWrites === false) client.batchWrites = false;
-      if (batchDelay) client.batchDelay = batchDelay;
+      // A plain `ws` class in `options.WebSocket` has neither setting.
+      if (client instanceof WebSocket) {
+        if (batchWrites === false) client.batchWrites = false;
+        if (batchDelay) client.batchDelay = batchDelay;
+      }
 
       callback(client, upgradeRequest);
     });

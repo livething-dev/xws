@@ -1,0 +1,128 @@
+# CI for pull requests and pushes to the main branches.
+#
+# Security: `pull_request` (not `pull_request_target`) → fork PRs run with a
+# read-only token and no secret access. No secrets are used here, and actions
+# are pinned to commit SHAs. Never interpolate untrusted input into `run:`.
+name: CI
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths-ignore: ['website/**', '**/*.md']
+  push:
+    branches: [main, develop]
+    paths-ignore: ['website/**', '**/*.md']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks + unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format check
+        run: pnpm format:check
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Lint
+        run: pnpm lint:check
+
+      - name: Unused code and dependencies
+        run: pnpm knip
+
+      - name: Unit tests
+        run: pnpm test
+
+  # The repo's tools need Node 24, but xws supports Node 22.12 and newer. This job installs and
+  # builds on Node 24, then runs the tests, and `require('xws')`, on Node 22.12, the lowest it
+  # supports. pnpm 11 needs Node 22.13, so the tests run vitest itself.
+  node-22:
+    name: Unit tests on Node 22.12
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node 24
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm build
+
+      - name: Setup Node 22.12
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22.12.0
+
+      - name: Unit tests
+        working-directory: xws
+        run: ../node_modules/.bin/vitest run
+
+      - name: require('xws') returns the WebSocket class
+        working-directory: xws
+        run: node -e "const W = require('./dist/index.js'); if (typeof W !== 'function' || W.WebSocketServer === undefined) process.exit(1)"
+
+  # ws's own test suite against the build, on the newest ws and on 8.5.0, the lowest the peer
+  # range allows. See scripts/ws-suite.mjs.
+  ws-suite:
+    name: ws's own test suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
+        with:
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+
+      - name: Setup Node
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: ws's test suite
+        working-directory: xws
+        run: pnpm test:ws-suite
