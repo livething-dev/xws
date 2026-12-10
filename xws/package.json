@@ -1,8 +1,16 @@
 {
   "name": "xws",
   "version": "2.0.0-alpha.0",
-  "description": "A faster ws for Node.js: the same API, with write batching and frames built once for many sockets.",
+  "description": "Drop-in replacement for ws, the Node.js WebSocket library. Same API, faster sends: batched writes, one frame and one compression for many sockets.",
   "license": "MIT",
+  "author": "Gyen Abubakar",
+  "homepage": "https://xws.livething.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/livething-dev/xws.git",
+    "directory": "xws"
+  },
+  "bugs": "https://github.com/livething-dev/xws/issues",
   "type": "module",
   "engines": {
     "node": ">=22.12"
@@ -22,10 +30,25 @@
   ],
   "keywords": [
     "websocket",
+    "websockets",
     "ws",
     "websocket-server",
+    "rfc-6455",
+    "nodejs",
+    "node",
     "realtime",
-    "node"
+    "real-time",
+    "broadcast",
+    "fan-out",
+    "pubsub",
+    "chat",
+    "multiplayer",
+    "performance",
+    "fast",
+    "batching",
+    "permessage-deflate",
+    "drop-in-replacement",
+    "typescript"
   ],
   "publishConfig": {
     "access": "public"
