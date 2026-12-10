@@ -11,6 +11,8 @@ export interface ServerOptions<
 > extends WsServerOptions<T, U> {
   /** The `batchWrites` of the sockets this server accepts. Default: `true`. */
   batchWrites?: boolean;
+  /** The `batchDelay` of the sockets this server accepts, in ms. Default: `0`. */
+  batchDelay?: number;
 }
 
 type UpgradeArgs<T extends typeof WebSocket, U extends typeof IncomingMessage> = [
@@ -36,14 +38,17 @@ export class WebSocketServer<
 
   // Rest parameters, since this keeps ws's signature of four.
   override handleUpgrade(...args: UpgradeArgs<T, U>): void {
-    if (this.options.batchWrites !== false) {
+    const { batchWrites, batchDelay } = this.options;
+    if (batchWrites !== false && !batchDelay) {
       super.handleUpgrade(...args);
       return;
     }
 
     const [request, socket, upgradeHead, callback] = args;
     super.handleUpgrade(request, socket, upgradeHead, (client, upgradeRequest) => {
-      client.batchWrites = false;
+      if (batchWrites === false) client.batchWrites = false;
+      if (batchDelay) client.batchDelay = batchDelay;
+
       callback(client, upgradeRequest);
     });
   }

@@ -33,7 +33,7 @@
   "scripts": {
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
     "test": "vitest run",
-    "bench": "pnpm run build && node bench/bench.mjs",
+    "bench": "pnpm run build && node bench/run.mjs",
     "test:ws-suite": "pnpm run build && node scripts/ws-suite.mjs && node scripts/ws-suite.mjs 8.5.0",
     "typecheck": "tsc --noEmit && tsc -p type-tests",
     "prepack": "pnpm run build",
@@ -46,6 +46,8 @@
     "@types/ws": "^8.18.1"
   },
   "devDependencies": {
+    "bufferutil": "^4.2.0",
+    "utf-8-validate": "^6.1.0",
     "ws": "8.23.1",
     "ws-lowest": "npm:ws@8.5.0"
   }

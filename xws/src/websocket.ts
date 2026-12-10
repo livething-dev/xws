@@ -1,6 +1,7 @@
 import WS from 'ws';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
+import { shareable, sharedFrame } from './deflate.ts';
 import {
   FrameWriter,
   headerBuffer,
@@ -12,6 +13,7 @@ import {
   PreparedFrame,
   toBytes,
 } from './frames.ts';
+import type { DeflateExtension } from './deflate.ts';
 import type { Payload } from './frames.ts';
 import type { WebSocketServer as XwsServer, ServerOptions as XwsServerOptions } from './server.ts';
 
@@ -156,13 +158,23 @@ export class WebSocket extends WS {
    */
   beforeWrite: (() => boolean) | null = null;
 
+  /**
+   * How long, in ms, a socket that batches holds its frames before it writes them. `0` writes them
+   * when the turn ends. A few ms lets a busy room's messages to one client go out in one write, so
+   * the server does less work, and each message arrives up to that much later. Default: `0`.
+   */
+  batchDelay = 0;
+
   #batchWrites = true;
   #held: HeldFrames | undefined;
+  #timer: NodeJS.Timeout | undefined;
 
   /**
    * Whether this socket holds the frames sent in one turn and writes them together when the turn
-   * ends (`setImmediate`). Default: `true`. Only a server socket without permessage-deflate
-   * batches; any other sends as `ws` does. Set it to `false` to write each frame in `send()`.
+   * ends (`setImmediate`), or after `batchDelay`. Default: `true`. Only a server socket batches.
+   * With permessage-deflate, it batches only the frames it compresses once to share; `ws` sends
+   * the rest. Any other socket sends as `ws` does. Set it to `false` to write each frame in
+   * `send()` and compress as `ws` does.
    */
   get batchWrites(): boolean {
     return this.#batchWrites;
@@ -196,6 +208,12 @@ export class WebSocket extends WS {
     if (typeof options === 'function') {
       callback = options;
       options = undefined;
+    }
+
+    const compressed = this.#sharedCompressed(data, options);
+    if (compressed) {
+      this.#hold({ opcode: OPCODE_FRAMED, payload: compressed }, callback);
+      return;
     }
 
     if (data instanceof PreparedFrame) {
@@ -275,6 +293,7 @@ export class WebSocket extends WS {
     // Taken first, so a `beforeWrite` that closes the socket finds nothing to write.
     this.#held = undefined;
     holding.delete(this);
+    clearTimeout(this.#timer);
     const tcp = (this as unknown as WsInternals)._socket;
     if (!tcp?.writable) {
       fail(held.callbacks, new Error('WebSocket is not open'));
@@ -318,17 +337,19 @@ export class WebSocket extends WS {
     tcp.uncork();
   }
 
-  /** Whether a frame sent now can be held: one `ws` would write at once, unmasked and whole. */
-  #canHold(options: SendOptions | undefined): boolean {
+  /**
+   * Whether a frame sent now can be held: one `ws` would write at once, unmasked and whole. On a
+   * compressed socket, only a frame xws compressed itself can be.
+   */
+  #canHold(options: SendOptions | undefined, compressed = false): boolean {
     if (!this.#batchWrites || this.readyState !== OPEN) return false;
 
     if (options?.fin === false || options?.mask === true) return false;
 
     const internals = this as unknown as WsInternals;
     const sender = internals._sender;
-    if (!internals._isServer || !sender || internals._extensions['permessage-deflate']) {
-      return false;
-    }
+    const deflating = internals._extensions['permessage-deflate'] !== undefined;
+    if (!internals._isServer || !sender || deflating !== compressed) return false;
 
     // A sender busy with a `Blob` or a fragmented message keeps the order itself.
     return (
@@ -339,15 +360,39 @@ export class WebSocket extends WS {
     );
   }
 
+  /** The compressed frame many sockets share for this message, or `undefined` to leave it to ws. */
+  #sharedCompressed(data: unknown, options: SendOptions | undefined): Buffer | undefined {
+    const internals = this as unknown as WsInternals;
+    const extension = internals._extensions['permessage-deflate'] as unknown as DeflateExtension;
+    if (!extension || options?.compress === false || !shareable(data)) return undefined;
+
+    if (!this.#canHold(options, true)) return undefined;
+
+    let binary = typeof data !== 'string';
+    if (data instanceof PreparedFrame) binary = data.binary;
+    else if (options && 'binary' in options) binary = options.binary === true;
+
+    const frame = sharedFrame(extension, data as string | PreparedFrame, binary);
+    // `ws`'s compressor for this socket doesn't know this message, which the client now keeps in
+    // its window, so it must not refer back past it.
+    if (frame) extension._deflate?.reset();
+
+    return frame;
+  }
+
   #hold(frame: HeldFrame, callback: SendCallback | undefined): void {
     const length = payloadLength(frame.payload);
     let held = this.#held;
     if (!held) {
       held = new HeldFrames();
       this.#held = held;
-      if (holding.size === 0) setImmediate(flushAll);
+      if (this.batchDelay > 0) {
+        this.#timer = setTimeout(() => this.flush(), this.batchDelay);
+      } else {
+        if (holding.size === 0) setImmediate(flushAll);
 
-      holding.add(this);
+        holding.add(this);
+      }
     }
 
     held.payloads.push(frame.payload);

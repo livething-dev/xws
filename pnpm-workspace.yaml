@@ -1,3 +1,7 @@
 packages:
   - xws
   - website
+# ws's native add-ons, for the benchmark only. They ship prebuilt binaries, so no build is needed.
+allowBuilds:
+  bufferutil: false
+  utf-8-validate: false

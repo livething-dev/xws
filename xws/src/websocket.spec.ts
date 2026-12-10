@@ -1,11 +1,15 @@
+import zlib from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import WS, { WebSocketServer as WsServer } from 'ws';
 import type { AddressInfo } from 'node:net';
 import { PreparedFrame } from './frames.ts';
-import { closeAll, connect, nextTurn, receive } from './test-utils.ts';
+import { closeAll, connect, connectAll, nextTurn, receive } from './test-utils.ts';
 import { WebSocket } from './websocket.ts';
 
-afterEach(closeAll);
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await closeAll();
+});
 
 describe('write batching', () => {
   it('writes every frame sent in one turn with one write, in order', async () => {
@@ -127,6 +131,31 @@ describe('write batching', () => {
   it('gives every socket of a server with batchWrites: false no batching', async () => {
     const pair = await connect({ batchWrites: false });
     expect(pair.socket.batchWrites).toBe(false);
+  });
+
+  it('holds frames for batchDelay ms, across turns, then writes them in one write', async () => {
+    const pair = await connect({ batchDelay: 30 });
+    expect(pair.socket.batchDelay).toBe(30);
+    const write = vi.spyOn(pair.tcp, 'write');
+    pair.socket.send('one');
+    await nextTurn();
+
+    pair.socket.send('two');
+    await nextTurn();
+
+    expect(write).not.toHaveBeenCalled();
+    expect(await receive(pair, 2)).toEqual(['one', 'two']);
+    expect(write).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes what batchDelay holds before a close frame', async () => {
+    const pair = await connect({ batchDelay: 1000 });
+    const closed = new Promise((resolve) => pair.client.once('close', resolve));
+    pair.socket.send('last');
+    pair.socket.close(1000);
+
+    await closed;
+    expect(pair.received).toEqual(['last']);
   });
 
   it('sends as ws does on a compressed socket', async () => {
@@ -271,6 +300,76 @@ describe('beforeWrite', () => {
 
     expect(pair.received).toEqual([]);
   });
+});
+
+describe('compression', () => {
+  const history = JSON.stringify(
+    Array.from({ length: 20 }, (_, index) => ({ id: `msg_${index}`, text: 'Standup at 10:30.' })),
+  );
+
+  it('compresses a message sent to many sockets in one turn once, after the first', async () => {
+    const pairs = await connectAll(4, { perMessageDeflate: true });
+    const deflate = vi.spyOn(zlib, 'deflateRawSync');
+    for (const pair of pairs) pair.socket.send(history);
+
+    expect(deflate).toHaveBeenCalledTimes(1);
+    for (const pair of pairs) expect(await receive(pair, 1)).toEqual([history]);
+  });
+
+  it('leaves a message sent to one socket to ws', async () => {
+    const pair = await connect({ perMessageDeflate: true });
+    const deflate = vi.spyOn(zlib, 'deflateRawSync');
+    pair.socket.send(history);
+
+    expect(deflate).not.toHaveBeenCalled();
+    expect(await receive(pair, 1)).toEqual([history]);
+  });
+
+  it('compresses a PreparedFrame once for every socket', async () => {
+    const pairs = await connectAll(3, { perMessageDeflate: true });
+    const deflate = vi.spyOn(zlib, 'deflateRawSync');
+    const frame = new PreparedFrame(history);
+    for (const pair of pairs) pair.socket.send(frame);
+
+    await nextTurn();
+    for (const pair of pairs) pair.socket.send(frame);
+
+    expect(deflate).toHaveBeenCalledTimes(1);
+    for (const pair of pairs) expect(await receive(pair, 2)).toEqual([history, history]);
+  });
+
+  it('leaves a message over 64 KiB to ws', async () => {
+    const pairs = await connectAll(2, { perMessageDeflate: true });
+    const deflate = vi.spyOn(zlib, 'deflateRawSync');
+    const big = 'a'.repeat(70_000);
+    for (const pair of pairs) pair.socket.send(big);
+
+    expect(deflate).not.toHaveBeenCalled();
+    for (const pair of pairs) expect(await receive(pair, 1)).toEqual([big]);
+  });
+
+  for (const serverNoContextTakeover of [false, true]) {
+    it(`keeps every client decoding shared and own messages, serverNoContextTakeover: ${serverNoContextTakeover}`, async () => {
+      const perMessageDeflate = { serverNoContextTakeover, threshold: 0 };
+      const pairs = await connectAll(3, { perMessageDeflate });
+      const expected: string[][] = pairs.map(() => []);
+      for (let turn = 0; turn < 4; turn++) {
+        const shared = `${history} turn ${turn}`;
+        for (const [index, pair] of pairs.entries()) {
+          pair.socket.send(shared);
+          const own = `${history} for client ${index}, turn ${turn}`;
+          pair.socket.send(own);
+          expected[index]!.push(shared, own);
+        }
+
+        await nextTurn();
+      }
+
+      for (const [index, pair] of pairs.entries()) {
+        expect(await receive(pair, expected[index]!.length)).toEqual(expected[index]);
+      }
+    });
+  }
 });
 
 describe('maxPayload', () => {
