@@ -10,7 +10,7 @@
     "prepare": "husky",
     "build": "pnpm -r --workspace-concurrency=1 --filter='!@xws/website' --if-present run build",
     "test": "pnpm -r --parallel --if-present run test",
-    "typecheck": "pnpm run build && pnpm -r --parallel --filter='!@xws/website' --if-present run typecheck",
+    "typecheck": "pnpm run build && pnpm -r --parallel --if-present run typecheck",
     "dup": "jscpd",
     "knip": "knip",
     "commitlint": "commitlint --edit",
@@ -35,6 +35,9 @@
     "oxlint": "^1.81.0",
     "oxlint-plugin-eslint": "^1.81.0",
     "prettier": "^3.5.3",
+    "prettier-plugin-astro": "^1.1.2",
+    "prettier-plugin-svelte": "^4.2.0",
+    "prettier-plugin-tailwindcss": "^0.8.1",
     "typescript": "^6.0.2",
     "vitest": "^4.1.2"
   }

@@ -18,6 +18,9 @@ Thumbs.db
 .env.*
 !.env.example
 
+# Astro's generated types
+.astro
+
 # Vite
 vite.config.*.timestamp-*.*
 *.bak

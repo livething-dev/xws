@@ -1,0 +1,121 @@
+@import 'tailwindcss';
+
+/*
+ * Cool paper and cobalt ink in light mode, deep navy at night. ws is always grey, xws is always
+ * cobalt, so the two read apart in every figure.
+ */
+:root {
+  color-scheme: light dark;
+  --paper: #f2f4f7;
+  --ink: #0e1526;
+  --muted: #4c576b;
+  --rule: #d6dbe4;
+  --chip: #e2e7f0;
+  --cobalt: #2443d6;
+  --cobalt-soft: #c9d3fb;
+  --ws: #a1aaba;
+  --code: #e9edf4;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #0b1022;
+    --ink: #e6e9f2;
+    --muted: #98a2b7;
+    --rule: #222a41;
+    --chip: #1a2240;
+    --cobalt: #8fa6ff;
+    --cobalt-soft: #26326a;
+    --ws: #4a536d;
+    --code: #10172e;
+  }
+}
+
+@theme inline {
+  --font-sans: var(--font-instrument);
+  --font-mono: var(--font-dm-mono);
+  --color-paper: var(--paper);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-rule: var(--rule);
+  --color-chip: var(--chip);
+  --color-cobalt: var(--cobalt);
+  --color-cobalt-soft: var(--cobalt-soft);
+  --color-ws: var(--ws);
+  --color-code: var(--code);
+}
+
+@layer base {
+  html {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 1.0625rem;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    scroll-padding-top: 4.5rem;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    html {
+      scroll-behavior: smooth;
+    }
+  }
+
+  ::selection {
+    background: var(--cobalt-soft);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--cobalt);
+    outline-offset: 3px;
+    border-radius: 2px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p,
+  dd,
+  li {
+    text-wrap: pretty;
+  }
+}
+
+/* A package or API name inside prose, so `ws` never reads as a word. */
+@utility name {
+  padding: 0.05em 0.3em;
+  border-radius: 0.25em;
+  background: var(--chip);
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+@utility prose-names {
+  & code {
+    @apply name;
+  }
+}
+
+/* Shiki writes both themes as CSS variables; the system theme picks one. */
+.astro-code,
+.astro-code span {
+  color: var(--shiki-light);
+}
+
+.astro-code {
+  background: var(--code) !important;
+  scrollbar-width: thin;
+}
+
+@media (prefers-color-scheme: dark) {
+  .astro-code,
+  .astro-code span {
+    color: var(--shiki-dark);
+  }
+}

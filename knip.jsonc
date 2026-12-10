@@ -20,5 +20,11 @@
       // and vitest loads it through the alias in vitest.config.ts.
       "ignoreDependencies": ["ws-lowest"],
     },
+    "website": {
+      // cf reads cloudflare.config.ts when it deploys.
+      "entry": ["scripts/og.mjs", "cloudflare.config.ts"],
+      // astro.config.mjs loads the font files by path.
+      "ignoreDependencies": ["@fontsource-variable/instrument-sans", "@fontsource/dm-mono"],
+    },
   },
 }

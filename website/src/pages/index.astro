@@ -1,0 +1,383 @@
+---
+import { Font } from 'astro:assets';
+import { Code } from 'astro:components';
+import AgentPrompt from '../components/agent-prompt.svelte';
+import BenchChart from '../components/bench-chart.svelte';
+import FramesFigure from '../components/frames-figure.astro';
+import InstallCommand from '../components/install-command.svelte';
+import { sameAsWs, scenarios, series } from '../data/benchmarks';
+
+import '../styles/global.css';
+
+const title = 'xws: a faster ws for Node.js';
+const description =
+  'xws is a drop-in replacement for the ws WebSocket library. Change one import and your Node.js server sends up to 7× more messages per CPU core.';
+const canonical = new URL('/', Astro.site).href;
+const image = new URL('/og.png', Astro.site).href;
+const themes = { light: 'github-light-default', dark: 'github-dark-default' } as const;
+
+/** Sets `names` in our own copy as code. */
+function inline(text: string): string {
+  return text.replace(/`([^`]+)`/g, '<code>$1</code>');
+}
+
+const ways = [
+  {
+    name: 'One write per turn',
+    text: 'Messages to a socket in one turn go out in one write. Fewer writes means less work for Node.js and the kernel.',
+  },
+  {
+    name: 'One frame for many sockets',
+    text: 'A `PreparedFrame` builds the frame of a message once. Every socket you send it to reuses those bytes.',
+  },
+  {
+    name: 'One compression for many sockets',
+    text: 'With compression on, a message sent to many sockets in one turn is compressed once, not once per socket.',
+  },
+];
+
+const options = [
+  {
+    name: 'batchDelay',
+    text: 'Holds a socket’s messages for a few ms, then writes them in one go. In a busy room the server does about 6× less work. Each message arrives up to that much later.',
+    code: `import { WebSocketServer } from 'xws';\n\nconst wss = new WebSocketServer({ port: 8080, batchDelay: 5 });`,
+  },
+  {
+    name: 'PreparedFrame',
+    text: 'Builds a message once, for many sockets. On a socket that is not an `xws` server socket, `send()` sends it as `ws` would.',
+    code: `import { PreparedFrame } from 'xws';\n\nconst frame = new PreparedFrame(JSON.stringify(message));\nfor (const client of wss.clients) client.send(frame);`,
+  },
+  {
+    name: 'beforeWrite',
+    text: 'Runs before a socket’s messages go to the network. Return `false` to drop them: their callbacks get an error, and the socket stays open.',
+    code: `wss.on('connection', (socket) => {\n  // Skip clients that are 1 MB behind.\n  socket.beforeWrite = () => socket.bufferedAmount < 1e6;\n});`,
+  },
+  {
+    name: 'flush()',
+    text: 'Writes the messages a socket holds now, instead of when the turn ends.',
+    code: `socket.send(JSON.stringify({ type: 'shutdown' }));\nsocket.flush();\nprocess.exit();`,
+  },
+  {
+    name: 'batchWrites',
+    text: 'Set it to `false` to turn batching off. Each `send()` then writes at once and compresses as `ws` does.',
+    code: `const wss = new WebSocketServer({ port: 8080, batchWrites: false });`,
+  },
+];
+
+const differences = [
+  {
+    name: 'Messages go out when the turn ends',
+    text: '`send()` holds a message and writes it with the others when the event loop turn ends, in the same order. If you exit the process right after `send()`, or write to the raw socket between sends, call `flush()` first.',
+  },
+  {
+    name: 'Compressed bytes are not the same',
+    text: 'A message compressed once for many sockets has other bytes on the wire than `ws` would send. Clients read the same messages. `batchWrites: false` gives you the `ws` bytes back.',
+  },
+  {
+    name: 'Big binary frames are not copied',
+    text: 'A `PreparedFrame` keeps a view of bytes of 1 KiB or more. Don’t change the buffer until it is sent, the same rule as `send()` in `ws`.',
+  },
+  {
+    name: 'A huge maxPayload stays a limit',
+    text: 'In `ws`, a `maxPayload` above 2³¹ − 1 silently turns the limit off. In `xws` it is still a limit.',
+  },
+];
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareSourceCode',
+  name: 'xws',
+  description,
+  url: canonical,
+  codeRepository: 'https://www.npmjs.com/package/xws',
+  programmingLanguage: 'TypeScript',
+  runtimePlatform: 'Node.js',
+  license: 'https://opensource.org/licenses/MIT',
+  author: { '@type': 'Person', name: 'Gyen Abubakar' },
+};
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <meta name="author" content="Gyen Abubakar" />
+    <link rel="canonical" href={canonical} />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f2f4f7" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0b1022" media="(prefers-color-scheme: dark)" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="sitemap" href="/sitemap-index.xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="xws" />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The import changes from ws to xws." />
+    <meta name="twitter:card" content="summary_large_image" />
+    <Font cssVariable="--font-instrument" preload />
+    <Font cssVariable="--font-dm-mono" preload={[{ weight: 400 }]} />
+    <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} />
+  </head>
+  <body class="min-h-dvh">
+    <a
+      href="#main"
+      class="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-ink focus:px-3 focus:py-2 focus:text-paper"
+    >
+      Skip to content
+    </a>
+
+    <header class="sticky top-0 z-40 bg-paper/85 backdrop-blur-md">
+      <nav class="mx-auto flex h-16 max-w-3xl items-center gap-8 px-6" aria-label="Main">
+        <a href="/" class="font-mono text-lg font-medium" aria-label="xws home">
+          xws
+        </a>
+        <ul class="ml-auto flex items-center gap-6 text-[0.9375rem] text-muted">
+          <li class="max-md:hidden">
+            <a class="hover:text-ink" href="#benchmarks">
+              Benchmarks
+            </a>
+          </li>
+          <li class="max-md:hidden">
+            <a class="hover:text-ink" href="#options">
+              Options
+            </a>
+          </li>
+          <li class="max-md:hidden">
+            <a class="hover:text-ink" href="#differences">
+              Differences
+            </a>
+          </li>
+          <li>
+            <a class="hover:text-ink" href="https://www.npmjs.com/package/xws">
+              npm
+            </a>
+          </li>
+        </ul>
+      </nav>
+    </header>
+
+    <main id="main" class="mx-auto max-w-3xl px-6">
+      <section class="flex flex-col items-center gap-12 pt-16 pb-28 text-center md:pt-24">
+        <div
+          class="text-left font-mono text-[clamp(2.5rem,11vw,5.25rem)] leading-[1.15] tracking-[-0.03em]"
+          role="img"
+          aria-label="The import changes from 'ws' to 'xws'."
+        >
+          <p class="flex gap-[0.5em] text-muted/70">
+            <span class="w-[0.6em] text-center" aria-hidden="true">
+              −
+            </span>
+            <span class="line-through decoration-[0.06em]">from 'ws'</span>
+          </p>
+          <p class="flex gap-[0.5em]">
+            <span class="w-[0.6em] text-center text-cobalt" aria-hidden="true">
+              +
+            </span>
+            <span>
+              from '<span class="text-cobalt">x</span>ws'
+            </span>
+          </p>
+        </div>
+
+        <div class="max-w-[36rem]">
+          <h1 class="text-[2rem] leading-tight font-semibold tracking-tight sm:text-[2.5rem]">
+            A faster <code class="name">ws</code> for Node.js, with the same API.
+          </h1>
+          <p class="mt-5 text-lg text-muted">
+            Change the import and keep your code. On a busy server, <code class="name">xws</code>
+            sends up to 7× more messages on each CPU core.
+          </p>
+          <p class="mt-8">
+            <a
+              href="#switch"
+              class="inline-flex items-center gap-2 rounded-lg bg-ink px-4 py-2.5 font-medium text-paper transition-opacity hover:opacity-90"
+            >
+              Switch over
+              <span aria-hidden="true">↓</span>
+            </a>
+          </p>
+        </div>
+      </section>
+
+      <section id="switch" class="pb-28" aria-labelledby="switch-title">
+        <h2 id="switch-title" class="text-center text-[1.75rem] font-semibold tracking-tight">
+          Switch over
+        </h2>
+        <div class="mt-10 grid grid-cols-[minmax(0,1fr)] gap-14">
+          <div>
+            <h3 class="font-semibold">By hand</h3>
+            <p class="mt-2 text-muted">
+              Install <code class="name">xws</code> next to <code class="name">ws</code>, which it
+              needs as a peer dependency. Then change the imports.
+            </p>
+            <div class="mt-5">
+              <InstallCommand client:idle />
+            </div>
+            <Code
+              code={`// Before\nimport { WebSocketServer } from 'ws';\n\n// After\nimport { WebSocketServer } from 'xws';`}
+              lang="js"
+              themes={themes}
+              defaultColor={false}
+              class="mt-4 overflow-x-auto rounded-lg px-5 py-4 text-sm leading-6"
+            />
+            <p class="mt-4 text-sm text-muted">
+              It needs Node.js 22.12 or newer and <code class="name">ws</code> 8.5 or newer. Types
+              are included, for TypeScript 5.6 or newer (5.8 for CommonJS).
+            </p>
+          </div>
+          <div>
+            <h3 class="font-semibold">With your coding agent</h3>
+            <p class="mt-2 mb-5 text-muted">Paste this into your agent, with your project open.</p>
+            <AgentPrompt
+              differencesUrl={new URL('/#differences', Astro.site).href}
+              client:visible
+            />
+          </div>
+        </div>
+      </section>
+
+      <section class="pb-28" aria-labelledby="how">
+        <h2 id="how" class="text-center text-[1.75rem] font-semibold tracking-tight">
+          How it sends faster
+        </h2>
+        <div class="mt-10">
+          <FramesFigure />
+        </div>
+        <dl class="mt-14 grid gap-x-10 gap-y-8 md:grid-cols-3">
+          {ways.map((way) => (
+            <div>
+              <dt class="font-semibold">{way.name}</dt>
+              <dd class="prose-names mt-2 text-muted" set:html={inline(way.text)} />
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section id="benchmarks" class="pb-28" aria-labelledby="benchmarks-title">
+        <h2 id="benchmarks-title" class="text-center text-[1.75rem] font-semibold tracking-tight">
+          Benchmarks
+        </h2>
+        <p class="mx-auto mt-3 max-w-[56ch] text-center text-muted">
+          How many messages one CPU core of the server handles per second, in app shapes you will
+          know. More is better. <code class="name">batchDelay</code> and
+          <code class="name">PreparedFrame</code> are optional, and one line each.
+        </p>
+        <div class="mt-10 max-w-4xl">
+          <BenchChart {scenarios} {series} client:visible />
+        </div>
+
+        <h3 class="mt-20 text-center text-xl font-semibold tracking-tight">
+          Where <code class="name">xws</code> is the same as <code class="name">ws</code>
+        </h3>
+        <p class="mx-auto mt-2 max-w-[56ch] text-center text-muted">
+          <code class="name">xws</code> changes how the server sends. Everything else runs the code
+          of
+          <code class="name">ws</code>, so it costs the same.
+        </p>
+        <table class="mt-8 w-full max-w-4xl text-left max-sm:block">
+          <thead class="border-b border-rule text-sm text-muted max-sm:sr-only">
+            <tr>
+              <th scope="col" class="py-3 pr-4 font-normal">
+                App shape
+              </th>
+              <th scope="col" class="px-4 py-3 text-right font-normal">
+                <code class="name">ws</code>
+              </th>
+              <th scope="col" class="py-3 pl-4 text-right font-normal">
+                <code class="name">xws</code>
+              </th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-rule max-sm:block">
+            {sameAsWs.map((row) => (
+              <tr class="max-sm:grid max-sm:grid-cols-2 max-sm:gap-x-4 max-sm:gap-y-1 max-sm:py-4">
+                <th scope="row" class="py-4 pr-4 font-normal max-sm:col-span-2 max-sm:py-0">
+                  {row.shape}
+                  <span class="block text-sm text-muted">{row.why}</span>
+                </th>
+                <td class="px-4 py-4 text-right font-mono whitespace-nowrap tabular-nums max-sm:p-0 max-sm:text-left max-sm:before:text-muted max-sm:before:content-['ws_']">
+                  {row.ws}
+                </td>
+                <td class="py-4 pl-4 text-right font-mono whitespace-nowrap tabular-nums max-sm:p-0 max-sm:text-left max-sm:before:text-muted max-sm:before:content-['xws_']">
+                  {row.xws}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p class="mt-8 max-w-[62ch] text-sm text-muted">
+          The server ran on 4 vCPUs (AWS c7i.xlarge) and the clients on a second machine, with
+          Node.js 24 and <code class="name">ws</code> 8.23. Each number is the median of 5 runs.
+          Adding <code class="name">bufferutil</code> and <code class="name">utf-8-validate</code>{' '}
+          to
+          <code class="name">ws</code> made no difference.
+        </p>
+      </section>
+
+      <section id="options" class="pb-28" aria-labelledby="options-title">
+        <h2 id="options-title" class="text-center text-[1.75rem] font-semibold tracking-tight">
+          Additional <code class="name">xws</code> API
+        </h2>
+        <p class="mx-auto mt-3 max-w-[56ch] text-center text-muted">
+          The rest is the API of <code class="name">ws</code>, and its docs cover it.
+        </p>
+        <div class="mt-10 divide-y divide-rule border-y border-rule">
+          {options.map((option) => (
+            <article class="grid grid-cols-[minmax(0,1fr)] gap-4 py-8">
+              <div>
+                <h3 class="font-mono font-medium">{option.name}</h3>
+                <p class="prose-names mt-2 text-muted" set:html={inline(option.text)} />
+              </div>
+              <Code
+                code={option.code}
+                lang="js"
+                themes={themes}
+                defaultColor={false}
+                class="overflow-x-auto rounded-lg px-5 py-4 text-sm leading-6"
+              />
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section id="differences" class="pb-28" aria-labelledby="differences-title">
+        <h2 id="differences-title" class="text-center text-[1.75rem] font-semibold tracking-tight">
+          Differences from <code class="name">ws</code>
+        </h2>
+        <p class="mx-auto mt-3 max-w-[56ch] text-center text-muted">
+          What can surprise you after you switch.
+        </p>
+        <dl class="mt-10 grid gap-x-12 gap-y-10 md:grid-cols-2">
+          {differences.map((item) => (
+            <div>
+              <dt class="font-semibold">{item.name}</dt>
+              <dd class="prose-names mt-2 text-muted" set:html={inline(item.text)} />
+            </div>
+          ))}
+        </dl>
+      </section>
+    </main>
+
+    <footer class="border-t border-rule">
+      <div class="mx-auto flex max-w-3xl flex-wrap items-baseline justify-center gap-x-8 gap-y-2 px-6 py-10 text-[0.9375rem] text-muted">
+        <p>
+          Made by <span class="text-ink">Gyen Abubakar</span>.
+        </p>
+        <p>
+          MIT License. Built on <code class="name">ws</code>, by its authors.
+        </p>
+        <a class="hover:text-ink" href="https://www.npmjs.com/package/xws">
+          xws on npm
+        </a>
+      </div>
+    </footer>
+  </body>
+</html>

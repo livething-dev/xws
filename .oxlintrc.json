@@ -12,7 +12,7 @@
     "**/dist/**",
     "**/coverage/**",
     "**/node_modules/**",
-    "website/**",
+    "**/.astro/**",
     "vite.config.*.timestamp-*.*",
     "lint-staged.config.js"
   ],
