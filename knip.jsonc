@@ -1,0 +1,30 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
+  // Tag an export `@declarationEmit` when nothing imports it, but tsc needs it
+  // exported to write another file's .d.ts (error TS4058).
+  "tags": ["-declarationEmit"],
+  "workspaces": {
+    ".": {
+      "project": ["lint-rules/**", "*.{js,ts}"],
+    },
+    "xws": {
+      "entry": [
+        "src/index.ts",
+        "scripts/*.mjs",
+        "bench/*.mjs",
+        "type-tests/consumer.ts",
+        "type-tests/node10.cts",
+      ],
+      "project": ["src/**", "scripts/**", "bench/**", "type-tests/**"],
+      // The ws suite's mocha runs on the lowest ws through `node scripts/ws-suite.mjs 8.5.0`,
+      // and vitest loads it through the alias in vitest.config.ts.
+      "ignoreDependencies": ["ws-lowest"],
+    },
+    "website": {
+      // cf reads cloudflare.config.ts when it deploys.
+      "entry": ["scripts/og.mjs", "cloudflare.config.ts"],
+      // astro.config.mjs loads the font files by path.
+      "ignoreDependencies": ["@fontsource-variable/instrument-sans", "@fontsource/dm-mono"],
+    },
+  },
+}

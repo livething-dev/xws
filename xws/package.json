@@ -1,0 +1,77 @@
+{
+  "name": "xws",
+  "version": "2.0.0-alpha.0",
+  "description": "Drop-in replacement for ws, the Node.js WebSocket library. Same API, faster sends: batched writes, one frame and one compression for many sockets.",
+  "license": "MIT",
+  "author": "Gyen Abubakar",
+  "homepage": "https://xws.livething.dev",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/livething-dev/xws.git",
+    "directory": "xws"
+  },
+  "bugs": "https://github.com/livething-dev/xws/issues",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts"
+  ],
+  "keywords": [
+    "websocket",
+    "websockets",
+    "ws",
+    "websocket-server",
+    "rfc-6455",
+    "nodejs",
+    "node",
+    "realtime",
+    "real-time",
+    "broadcast",
+    "fan-out",
+    "pubsub",
+    "chat",
+    "multiplayer",
+    "performance",
+    "fast",
+    "batching",
+    "permessage-deflate",
+    "drop-in-replacement",
+    "typescript"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "test": "vitest run",
+    "bench": "pnpm run build && node bench/run.mjs",
+    "test:ws-suite": "pnpm run build && node scripts/ws-suite.mjs && node scripts/ws-suite.mjs 8.5.0",
+    "typecheck": "tsc --noEmit && tsc -p type-tests && tsc -p type-tests/tsconfig.node10.json",
+    "prepack": "pnpm run build",
+    "clean": "rm -rf dist node_modules"
+  },
+  "peerDependencies": {
+    "ws": "^8.5.0"
+  },
+  "dependencies": {
+    "@types/ws": "^8.18.1"
+  },
+  "devDependencies": {
+    "bufferutil": "^4.2.0",
+    "utf-8-validate": "^6.1.0",
+    "ws": "8.23.1",
+    "ws-lowest": "npm:ws@8.5.0"
+  }
+}

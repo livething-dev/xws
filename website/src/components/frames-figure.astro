@@ -1,0 +1,97 @@
+---
+// Where each of ten send() calls lands in one turn of the event loop, as a share of the turn.
+const sends = [2, 9, 15, 24, 29, 37, 44, 50, 58, 64];
+---
+
+<figure class="frames">
+  <div class="grid grid-cols-[2.5rem_1fr_5.5rem] items-center gap-x-4 gap-y-5 sm:grid-cols-[3rem_1fr_9rem]">
+    <span></span>
+    <div class="relative h-6 text-xs text-muted" aria-hidden="true">
+      <span class="absolute inset-x-0 top-1/2 border-t border-dashed border-rule"></span>
+      <span class="absolute top-0 left-0 bg-paper pr-2">turn starts</span>
+      <span class="absolute top-0 right-0 bg-paper pl-2">turn ends</span>
+    </div>
+    <span></span>
+
+    <code class="name justify-self-start">ws</code>
+    <div class="relative h-8" aria-hidden="true">
+      {sends.map((at, index) => (
+        <span
+          class="frame absolute inset-y-0 w-[3.5%] rounded-[3px] bg-ws"
+          style={`left: ${at}%; --i: ${index}`}
+        />
+      ))}
+    </div>
+    <span class="text-sm text-muted">10 writes</span>
+
+    <code class="name justify-self-start">xws</code>
+    <div class="relative h-8" aria-hidden="true">
+      {sends.map((at, index) => (
+        <span
+          class="held absolute top-1/2 size-1.5 -translate-y-1/2 rounded-full bg-cobalt/50"
+          style={`left: calc(${at}% + 0.75%); --i: ${index}`}
+        />
+      ))}
+      <span class="packed absolute inset-y-0 right-0 flex w-[30%] gap-px overflow-hidden rounded-[3px]">
+        {sends.map(() => (
+          <span class="flex-1 bg-cobalt" />
+        ))}
+      </span>
+    </div>
+    <span class="text-sm text-muted">1 write</span>
+  </div>
+  <figcaption class="mt-6 max-w-[60ch] text-sm text-muted">
+    Ten <code class="name">send()</code> calls to one client in one turn of the event loop.
+    <code class="name">ws</code> writes each message to the network when you send it.
+    <code class="name">xws</code> holds them and writes them together when the turn ends, in the
+    same order.
+  </figcaption>
+</figure>
+
+<script is:inline data-astro-rerun>
+  // Plays the figure once, when it scrolls into view. Without this script it shows at rest.
+  {
+    const figure = document.currentScript.previousElementSibling;
+    if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+      figure.dataset.state = 'waiting';
+      new IntersectionObserver(
+        (entries, observer) => {
+          if (!entries[0].isIntersecting) return;
+
+          figure.dataset.state = 'playing';
+          observer.disconnect();
+        },
+        { threshold: 0.6 },
+      ).observe(figure);
+    }
+  }
+</script>
+
+<style>
+  [data-state='waiting'] :is(.frame, .held, .packed) {
+    opacity: 0;
+  }
+
+  [data-state='playing'] :is(.frame, .held) {
+    animation: appear 0.2s both;
+    animation-delay: calc(0.1s + var(--i) * 0.12s);
+  }
+
+  [data-state='playing'] .packed {
+    animation: pack 0.45s cubic-bezier(0.22, 1, 0.36, 1) 1.45s both;
+    transform-origin: right;
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes pack {
+    from {
+      opacity: 0;
+      transform: scaleX(0.2);
+    }
+  }
+</style>
