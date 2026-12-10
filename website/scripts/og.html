@@ -41,16 +41,27 @@
       .top {
         display: flex;
         justify-content: space-between;
-        align-items: baseline;
+        align-items: center;
         color: #98a2b7;
         font-size: 26px;
       }
 
       .brand {
+        display: flex;
+        align-items: center;
+        gap: 18px;
         color: #e6e9f2;
         font:
           500 30px 'DM Mono',
           monospace;
+      }
+
+      .brand img {
+        width: 52px;
+        height: 52px;
+        /* The mark's navy square sits on the same navy, so an outline keeps its edge visible. */
+        border-radius: 12px;
+        box-shadow: 0 0 0 2px #222a41;
       }
 
       .diff {
@@ -139,7 +150,7 @@
   </head>
   <body>
     <div class="top">
-      <span class="brand">xws</span>
+      <span class="brand"><img src="../src/icons/xws.svg" alt="" />xws</span>
       <span>Up to 7× more messages per CPU core</span>
     </div>
     <div class="diff">
