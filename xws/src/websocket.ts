@@ -37,6 +37,7 @@ interface TcpSocket extends Duplex {
 }
 
 interface WsSender {
+  sendFrame(list: Buffer[], callback?: WriteCallback): void;
   _queue: unknown[];
   _firstFragment: boolean;
   /** Up to ws 8.17. */
@@ -294,10 +295,20 @@ export class WebSocket extends WS {
   setSocket(socket: Duplex, head: Buffer, options: SetSocketOptions): void {
     // @ts-expect-error `setSocket` is public in ws, but @types/ws does not declare it.
     super.setSocket(socket, head, options);
+    const internals = this as unknown as WsInternals;
+    // Every frame `ws` writes goes through `sendFrame`, and so does a frame other code hands it
+    // directly: Socket.IO sends room broadcasts that way. Writing the held frames first keeps the
+    // order of everything this socket sends.
+    const sender = internals._sender!;
+    const sendFrame = sender.sendFrame;
+    sender.sendFrame = (list, callback) => {
+      this.flush();
+      sendFrame.call(sender, list, callback);
+    };
+
     const maxPayload = options.maxPayload;
     if (maxPayload === undefined || !(maxPayload > MAX_INT32)) return;
 
-    const internals = this as unknown as WsInternals;
     internals._receiver!._maxPayload = maxPayload;
     const deflate = internals._extensions['permessage-deflate'];
     if (deflate) deflate._maxPayload = maxPayload;

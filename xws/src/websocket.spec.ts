@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import zlib from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as wsModule from 'ws';
 import WS, { WebSocketServer as WsServer } from 'ws';
 import type { AddressInfo } from 'node:net';
 import { PreparedFrame } from './frames.ts';
@@ -25,6 +26,25 @@ describe('write batching', () => {
     await nextTurn();
     expect(write).toHaveBeenCalledTimes(1);
     expect(await receive(pair, 3)).toEqual(['one', '0102', Buffer.from('three').toString('hex')]);
+  });
+
+  // Socket.IO sends a room broadcast as a frame built once, straight to `ws`'s sender.
+  it('keeps the order when a frame goes straight to the sender', async () => {
+    const pair = await connect();
+    // `ws` exports `Sender`, and @types/ws does not declare it.
+    const { Sender } = wsModule as unknown as {
+      Sender: { frame(data: Buffer, options: object): Buffer[] };
+    };
+    const internals = pair.socket as unknown as {
+      _sender: { sendFrame(list: Buffer[], done?: () => void): void };
+    };
+    const options = { fin: true, opcode: 1, mask: false, readOnly: false, rsv1: false };
+
+    pair.socket.send('one');
+    internals._sender.sendFrame(Sender.frame(Buffer.from('two'), options));
+    pair.socket.send('three');
+
+    expect(await receive(pair, 3)).toEqual(['one', 'two', 'three']);
   });
 
   it('delivers frames of every header size, text and binary, in order', async () => {
