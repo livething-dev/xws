@@ -1,4 +1,5 @@
 import type { APIContext } from 'astro';
+import { npm, repo } from '../data/links';
 
 export function GET(context: APIContext): Response {
   return new Response(`# xws
@@ -28,7 +29,10 @@ export function GET(context: APIContext): Response {
 
 ## Links
 
-- [Website](${new URL('/', context.site)})
-- [npm](https://www.npmjs.com/package/xws)
+- [Website](${new URL('/', context.site)}): switching, the added API, differences from ws, and questions.
+- [Benchmarks](${new URL('/benchmarks', context.site)}): every number, the method, and how to run it.
+- [Broadcasting guide](${new URL('/broadcast', context.site)}): sending one message to many clients fast.
+- [npm](${npm})
+- [GitHub](${repo})
 `);
 }

@@ -1,0 +1,190 @@
+---
+import { Code } from 'astro:components';
+import { fullColumns, fullRows } from '../data/benchmarks';
+import { author, repo } from '../data/links';
+import PageLayout from '../layouts/page-layout.astro';
+import { codeThemes as themes } from '../lib/text';
+
+const title = 'xws vs ws benchmark: WebSocket messages per CPU core in Node.js';
+const description =
+  'How xws and ws compare on one CPU core, in ten app shapes: group chat, streaming, compression, files, reconnect storms and idle memory. With the method and the command to run it yourself.';
+
+const runLocal = `git clone ${repo}.git\ncd xws\npnpm install\npnpm --dir xws bench`;
+const runTwoMachines = `# On the server machine. The client machine needs this repo, built, in ~/xws,
+# and SSH access from the server machine.
+BENCH_CLIENT_HOST=client-machine BENCH_SERVER_HOST=10.0.0.5 pnpm --dir xws bench`;
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'TechArticle',
+  headline: title,
+  description,
+  url: new URL('/benchmarks', Astro.site).href,
+  author,
+  about: { '@type': 'SoftwareSourceCode', name: 'xws', codeRepository: repo },
+};
+---
+
+<PageLayout title={title} description={description} jsonLd={jsonLd}>
+  <article class="pt-16 pb-28 md:pt-24">
+    <h1 class="text-[2rem] leading-tight font-semibold tracking-tight sm:text-[2.5rem]">
+      <code class="name">xws</code> vs <code class="name">ws</code> benchmark
+    </h1>
+    <p class="mt-5 text-lg text-muted">
+      How many messages one CPU core of the server handles per second, in app shapes you will know.
+      More is better. The page lists every number, how we measured them, and how to run the same
+      test on your machines.
+    </p>
+
+    <h2 id="results" class="mt-16 text-2xl font-semibold tracking-tight">
+      Results
+    </h2>
+    <div class="mt-6 overflow-x-auto">
+      <table class="w-full min-w-[56rem] text-left text-sm">
+        <thead class="border-b border-rule text-muted">
+          <tr>
+            <th scope="col" class="py-3 pr-4 font-normal">
+              App shape
+            </th>
+            {fullColumns.map((column) => (
+              <th scope="col" class="px-3 py-3 text-right font-normal">
+                {column}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-rule">
+          {fullRows.map((row) => (
+            <tr>
+              <th scope="row" class="py-3 pr-4 font-normal">
+                {row.shape}
+                <span class="block text-muted">{row.unit}</span>
+              </th>
+              {row.cells.map((cell) => (
+                <td class="px-3 py-3 text-right font-mono whitespace-nowrap tabular-nums">
+                  {cell ?? <span class="text-muted">—</span>}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+    <p class="mt-4 text-sm text-muted">
+      A dash means the setting does not apply: <code class="name">batchDelay</code> and
+      <code class="name">PreparedFrame</code> change only how the server sends.
+    </p>
+
+    <h2 id="reading" class="mt-16 text-2xl font-semibold tracking-tight">
+      What the numbers say
+    </h2>
+    <ul class="mt-4 grid list-disc gap-3 pl-5 text-muted marker:text-rule">
+      <li>
+        When a socket gets many messages in one turn, as in the busy clients and streaming shapes,
+        changing only the import gives 4.5× to 7× more messages per core.
+      </li>
+      <li>
+        With compression on, <code class="name">xws</code> compresses a message once for all the
+        sockets that get it in the same turn. That gives 7× more messages per core.
+      </li>
+      <li>
+        One message to each client in a big room gains little from the import alone, since each
+        socket still gets one write. A 5 ms <code class="name">batchDelay</code> groups the messages
+        of that time, and gives about 6× more.
+      </li>
+      <li>
+        Big binary messages, reading messages, new connections, heartbeats and idle memory cost the
+        same as in <code class="name">ws</code>, because <code class="name">xws</code> runs the same
+        code for them.
+      </li>
+      <li>
+        The native add-ons of <code class="name">ws</code>, <code class="name">bufferutil</code> and
+        <code class="name">utf-8-validate</code>, made no difference on Node.js 24.
+      </li>
+    </ul>
+
+    <h2 id="method" class="mt-16 text-2xl font-semibold tracking-tight">
+      How we measured
+    </h2>
+    <dl class="mt-6 divide-y divide-rule border-y border-rule">
+      <div class="grid gap-1 py-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-6">
+        <dt class="font-semibold">Server</dt>
+        <dd class="text-muted">AWS c7i.xlarge, 4 vCPUs, Ubuntu 24.04, Node.js 24.12.0</dd>
+      </div>
+      <div class="grid gap-1 py-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-6">
+        <dt class="font-semibold">Clients</dt>
+        <dd class="text-muted">
+          A second machine, AWS c7i.2xlarge, in the same zone, over the private network. They use
+          the <code class="name">ws</code> client.
+        </dd>
+      </div>
+      <div class="grid gap-1 py-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-6">
+        <dt class="font-semibold">Versions</dt>
+        <dd class="text-muted">
+          <code class="name">ws</code> 8.23.1
+        </dd>
+      </div>
+      <div class="grid gap-1 py-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-6">
+        <dt class="font-semibold">What is measured</dt>
+        <dd class="text-muted">
+          The CPU time of the server process, from <code class="name">process.cpuUsage()</code>,
+          divided by the messages or connections it handled. Idle memory is the memory of the whole
+          process, divided by the clients.
+        </dd>
+      </div>
+      <div class="grid gap-1 py-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-6">
+        <dt class="font-semibold">Runs</dt>
+        <dd class="text-muted">
+          One warm-up, then 5 runs of each server for each shape. Each run starts a new server
+          process. The table shows the median.
+        </dd>
+      </div>
+      <div class="grid gap-1 py-4 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-6">
+        <dt class="font-semibold">Noise</dt>
+        <dd class="text-muted">
+          <code class="name">ws</code> against itself, 15 runs each, gave medians within 0.5% of
+          each other. Between full runs, the incoming, reconnect and heartbeat rows move by about
+          ±3%, and idle memory by about ±5%.
+        </dd>
+      </div>
+    </dl>
+
+    <h2 id="run-it" class="mt-16 text-2xl font-semibold tracking-tight">
+      Run it yourself
+    </h2>
+    <p class="mt-4 text-muted">
+      The benchmark is in the repository, in <code class="name">xws/bench</code>. On one machine,
+      the clients and the server share the CPU, so the numbers are lower than ours, but the gaps
+      between the servers stay.
+    </p>
+    <Code
+      code={runLocal}
+      lang="sh"
+      themes={themes}
+      defaultColor={false}
+      class="mt-4 overflow-x-auto rounded-lg px-5 py-4 text-sm leading-6"
+    />
+    <p class="mt-6 text-muted">
+      To run the clients on a second machine, as we did, set where they run and the address they
+      connect to. <code class="name">BENCH_RUNS</code> sets the runs, and
+      <code class="name">BENCH_SHAPES</code> picks shapes.
+    </p>
+    <Code
+      code={runTwoMachines}
+      lang="sh"
+      themes={themes}
+      defaultColor={false}
+      class="mt-4 overflow-x-auto rounded-lg px-5 py-4 text-sm leading-6"
+    />
+
+    <h2 id="others" class="mt-16 text-2xl font-semibold tracking-tight">
+      Why not uWebSockets.js or Bun?
+    </h2>
+    <p class="mt-4 text-muted">
+      <code class="name">xws</code> replaces <code class="name">ws</code> without changing your
+      code, so this benchmark runs the same app on both. uWebSockets.js and the WebSocket server of
+      Bun have their own APIs, so the same app would be different code, and their numbers would
+      answer another question: whether to rewrite your server.
+    </p>
+  </article>
+</PageLayout>

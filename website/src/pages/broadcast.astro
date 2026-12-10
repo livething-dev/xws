@@ -1,0 +1,222 @@
+---
+import { Code } from 'astro:components';
+import { author } from '../data/links';
+import PageLayout from '../layouts/page-layout.astro';
+import { codeThemes as themes } from '../lib/text';
+
+const title = 'Broadcast to many WebSocket clients in Node.js, fast';
+const description =
+  'Why sending one message to thousands of WebSocket clients with ws costs so much CPU, and how to cut it: batched writes, a frame built once, one compression for all, and backpressure for slow clients.';
+
+const usualLoop = `import { WebSocket, WebSocketServer } from 'ws';
+
+const wss = new WebSocketServer({ port: 8080 });
+
+function broadcast(data) {
+  for (const client of wss.clients) {
+    if (client.readyState === WebSocket.OPEN) client.send(data);
+  }
+}`;
+
+const prepared = `import { PreparedFrame, WebSocket, WebSocketServer } from 'xws';
+
+const wss = new WebSocketServer({ port: 8080 });
+
+function broadcast(message) {
+  const frame = new PreparedFrame(JSON.stringify(message));
+  for (const client of wss.clients) {
+    if (client.readyState === WebSocket.OPEN) client.send(frame);
+  }
+}`;
+
+const rooms = `import { PreparedFrame, WebSocket } from 'xws';
+
+/** Room name to the sockets in it. */
+const rooms = new Map();
+
+function join(room, socket) {
+  if (!rooms.has(room)) rooms.set(room, new Set());
+  rooms.get(room).add(socket);
+  socket.on('close', () => rooms.get(room)?.delete(socket));
+}
+
+function sendToRoom(room, message) {
+  const frame = new PreparedFrame(JSON.stringify(message));
+  for (const socket of rooms.get(room) ?? []) {
+    if (socket.readyState === WebSocket.OPEN) socket.send(frame);
+  }
+}`;
+
+const delay = `import { WebSocketServer } from 'xws';
+
+// Hold each socket's messages for up to 5 ms, then write them together.
+const wss = new WebSocketServer({ port: 8080, batchDelay: 5 });`;
+
+const slowClients = `wss.on('connection', (socket) => {
+  // Drop new messages for a client that is 1 MB behind, and keep the socket open.
+  socket.beforeWrite = () => socket.bufferedAmount < 1e6;
+});`;
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@type': 'TechArticle',
+  headline: title,
+  description,
+  url: new URL('/broadcast', Astro.site).href,
+  author,
+  about: [
+    { '@type': 'Thing', name: 'WebSocket' },
+    { '@type': 'Thing', name: 'Node.js' },
+  ],
+};
+---
+
+<PageLayout title={title} description={description} jsonLd={jsonLd}>
+  <article class="pt-16 pb-28 md:pt-24">
+    <h1 class="text-[2rem] leading-tight font-semibold tracking-tight sm:text-[2.5rem]">
+      Broadcast to many WebSocket clients in Node.js
+    </h1>
+    <p class="mt-5 text-lg text-muted">
+      Chat rooms, live scores, dashboards and games all send one message to many clients. In
+      Node.js, that is often where a WebSocket server spends its CPU. This guide shows where the
+      cost comes from, and how to cut it.
+    </p>
+
+    <h2 id="usual-loop" class="mt-16 text-2xl font-semibold tracking-tight">
+      The usual loop
+    </h2>
+    <p class="mt-4 text-muted">
+      This is how the <code class="name">ws</code> docs broadcast, and how most servers do it:
+    </p>
+    <Code
+      code={usualLoop}
+      lang="js"
+      themes={themes}
+      defaultColor={false}
+      class="mt-4 overflow-x-auto rounded-lg px-5 py-4 text-sm leading-6"
+    />
+
+    <h2 id="cost" class="mt-16 text-2xl font-semibold tracking-tight">
+      What it costs
+    </h2>
+    <p class="mt-4 text-muted">
+      For each client, <code class="name">send()</code> does three things:
+    </p>
+    <ul class="mt-4 grid list-disc gap-3 pl-5 text-muted marker:text-rule">
+      <li>It builds a WebSocket frame: a header, then the message bytes.</li>
+      <li>
+        It writes the frame to the socket. Each write is a system call, a request to the operating
+        system, and they add up fast.
+      </li>
+      <li>With compression on, it compresses the message again, for that client alone.</li>
+    </ul>
+    <p class="mt-4 text-muted">
+      So one message to 500 clients is 500 frames and 500 writes, and with compression, 500
+      compressions of the same bytes. Ten messages in a row to the same client are ten writes.
+    </p>
+
+    <h2 id="xws" class="mt-16 text-2xl font-semibold tracking-tight">
+      Change the import to <code class="name">xws</code>
+    </h2>
+    <p class="mt-4 text-muted">
+      <code class="name">xws</code> keeps the API of <code class="name">ws</code>, so the loop stays
+      the same. Change <code class="name">from 'ws'</code> to <code class="name">from 'xws'</code>,
+      and two things change:
+    </p>
+    <ul class="mt-4 grid list-disc gap-3 pl-5 text-muted marker:text-rule">
+      <li>
+        All the messages a socket gets in one event loop turn go out in one write. When a client
+        gets many messages at once, that is 4.5× to 7× more messages per CPU core.
+      </li>
+      <li>
+        With compression on, a message sent to many sockets in one turn is compressed once. With a 4
+        KB message to 200 clients, that is 7× more messages per core.
+      </li>
+    </ul>
+    <p class="mt-4 text-muted">
+      One message to each client gains little from this alone, since each socket still gets one
+      write. The next two steps are for that case.
+    </p>
+
+    <h2 id="prepared-frame" class="mt-16 text-2xl font-semibold tracking-tight">
+      Build the frame once
+    </h2>
+    <p class="mt-4 text-muted">
+      A <code class="name">PreparedFrame</code> builds the frame of a message once. Every socket you
+      send it to reuses those bytes, so the server no longer builds a frame for each client.
+    </p>
+    <Code
+      code={prepared}
+      lang="js"
+      themes={themes}
+      defaultColor={false}
+      class="mt-4 overflow-x-auto rounded-lg px-5 py-4 text-sm leading-6"
+    />
+
+    <h2 id="batch-delay" class="mt-16 text-2xl font-semibold tracking-tight">
+      Group the messages of a busy room
+    </h2>
+    <p class="mt-4 text-muted">
+      In a busy room, new messages arrive all the time, and each one is a write to every member. A
+      short <code class="name">batchDelay</code> holds a socket’s messages for a few milliseconds
+      and writes them together. In a 500-person room, a 5 ms delay gives about 6× more messages per
+      core. Each message arrives up to 5 ms later, which people in a chat don’t notice.
+    </p>
+    <Code
+      code={delay}
+      lang="js"
+      themes={themes}
+      defaultColor={false}
+      class="mt-4 overflow-x-auto rounded-lg px-5 py-4 text-sm leading-6"
+    />
+
+    <h2 id="rooms" class="mt-16 text-2xl font-semibold tracking-tight">
+      Send to a room
+    </h2>
+    <p class="mt-4 text-muted">
+      Most apps broadcast to a room, not to every client. Keep a set of sockets for each room, and
+      build the frame once for the room:
+    </p>
+    <Code
+      code={rooms}
+      lang="js"
+      themes={themes}
+      defaultColor={false}
+      class="mt-4 overflow-x-auto rounded-lg px-5 py-4 text-sm leading-6"
+    />
+
+    <h2 id="slow-clients" class="mt-16 text-2xl font-semibold tracking-tight">
+      Don’t let slow clients fill your memory
+    </h2>
+    <p class="mt-4 text-muted">
+      A client on a slow network can’t read as fast as you send. The bytes wait in the server’s
+      memory, and <code class="name">bufferedAmount</code> grows. With many slow clients, the server
+      runs out of memory. In <code class="name">xws</code>, <code class="name">beforeWrite</code>{' '}
+      runs before a socket’s messages go out. Return <code class="name">false</code> to drop them
+      for that client.
+    </p>
+    <Code
+      code={slowClients}
+      lang="js"
+      themes={themes}
+      defaultColor={false}
+      class="mt-4 overflow-x-auto rounded-lg px-5 py-4 text-sm leading-6"
+    />
+    <p class="mt-4 text-muted">
+      For live data such as prices or positions, dropping old updates is fine: the next one replaces
+      them. For chat, close the socket instead, and let the client load what it missed when it
+      reconnects.
+    </p>
+
+    <h2 id="numbers" class="mt-16 text-2xl font-semibold tracking-tight">
+      The numbers
+    </h2>
+    <p class="mt-4 text-muted">
+      Every number on this page comes from the
+      <a class="text-cobalt underline underline-offset-4" href="/benchmarks">
+        <code class="name">xws</code> vs <code class="name">ws</code> benchmark
+      </a>
+      , which also shows how to run it yourself.
+    </p>
+  </article>
+</PageLayout>

@@ -39,6 +39,24 @@
     return () => observer.disconnect();
   });
 
+  // A link such as /#tab-compressed opens that tab.
+  $effect(() => {
+    function openFromHash(): void {
+      const index = scenarios.findIndex((item) => `#tab-${item.id}` === location.hash);
+      if (index !== -1) selected = index;
+    }
+
+    openFromHash();
+    addEventListener('hashchange', openFromHash);
+
+    return () => removeEventListener('hashchange', openFromHash);
+  });
+
+  function select(index: number): void {
+    selected = index;
+    history.replaceState(null, '', `#tab-${scenarios[index]!.id}`);
+  }
+
   const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 2 });
 
   function times(value: number, base: number): string {
@@ -59,7 +77,7 @@
     if (next === undefined) return;
 
     event.preventDefault();
-    selected = (next + scenarios.length) % scenarios.length;
+    select((next + scenarios.length) % scenarios.length);
     tabs[selected]?.focus();
   }
 </script>
@@ -85,7 +103,7 @@
           '-mb-px flex-none cursor-pointer border-b-2 border-transparent py-3 text-[0.9375rem] text-muted transition-colors hover:text-ink aria-selected:text-ink',
           !underline && 'aria-selected:border-cobalt',
         ]}
-        onclick={() => (selected = index)}
+        onclick={() => select(index)}
       >
         {item.tab}
       </button>

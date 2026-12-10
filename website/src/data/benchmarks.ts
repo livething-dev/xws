@@ -100,3 +100,72 @@ export const sameAsWs: SameRow[] = [
     why: 'Inside the ±5% this test moves between runs.',
   },
 ];
+
+/** Every row of results.md, as it reads there. `null` is a setting that does not apply. */
+export interface FullRow {
+  shape: string;
+  unit: string;
+  cells: (string | null)[];
+}
+
+export const fullColumns = [
+  'ws',
+  'ws + native add-ons',
+  'xws',
+  'xws + 5 ms batchDelay',
+  'xws + PreparedFrame',
+  'xws + PreparedFrame + 5 ms batchDelay',
+];
+
+export const fullRows: FullRow[] = [
+  {
+    shape: 'Group chat: one message to everyone in a 500-person room',
+    unit: 'messages delivered',
+    cells: ['225,000', '230,000', '236,000', '1,330,000', '249,000', '1,520,000'],
+  },
+  {
+    shape: 'Busy group chat: a 500-person room gets a new message every millisecond',
+    unit: 'messages delivered',
+    cells: ['231,000', '237,000', '244,000', '630,000', '244,000', '694,000'],
+  },
+  {
+    shape: 'Busy clients: 20 updates at once to each of 50 clients',
+    unit: 'messages delivered',
+    cells: ['257,000', '255,000', '1,830,000', '2,340,000', '2,390,000', '2,620,000'],
+  },
+  {
+    shape: 'Streaming: 100 updates at a time to one client',
+    unit: 'messages delivered',
+    cells: ['408,000', '385,000', '1,850,000', '1,860,000', '2,340,000', '2,300,000'],
+  },
+  {
+    shape: 'Files and images: a 64 KiB binary message to 50 clients',
+    unit: 'messages delivered',
+    cells: ['45,800', '45,800', '45,800', '45,200', '44,500', '45,400'],
+  },
+  {
+    shape: 'Compressed updates: a 4 KB channel history to 200 clients, compression on',
+    unit: 'messages delivered',
+    cells: ['16,700', '16,600', '121,000', '276,000', '140,000', '333,000'],
+  },
+  {
+    shape: 'Incoming chat: 500 clients send 200 messages each, and the server parses them',
+    unit: 'messages received',
+    cells: ['191,000', '191,000', '189,000', null, null, null],
+  },
+  {
+    shape: 'Reconnect storm: 5,000 clients connect at once',
+    unit: 'connections',
+    cells: ['15,400', '15,500', '15,200', null, null, null],
+  },
+  {
+    shape: 'Heartbeats: check that 10,000 connected clients are still there',
+    unit: 'clients checked',
+    cells: ['80,200', '79,000', '79,100', null, null, null],
+  },
+  {
+    shape: 'Idle users: server memory for each of 10,000 connected clients',
+    unit: 'memory per connection, less is better',
+    cells: ['6.56 KB', '6.55 KB', '6.82 KB', null, null, null],
+  },
+];
